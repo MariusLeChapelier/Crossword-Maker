@@ -4,19 +4,14 @@
 # import spacy
 # from spacy.lang.fr.examples import sentences
 from abc import ABC
+from functools import partial
 import math
 import time
 import pandas as pd
 import random
 import copy
-
-## PARAMETERS
-# GRID_NB_ROWS = 15
-# GRID_NB_COLUMNS = 15
-GRID_NB_ROWS = 10
-GRID_NB_COLUMNS = 10
-NB_WORDS = 3
-SIZE_HEURISTIC = "min_max_side"  # min_max_side, nb_cells
+import itertools
+from unidecode import unidecode
 
 # nlp = spacy.load("fr_core_news_sm")
 # doc = nlp(sentences[0])
@@ -28,13 +23,84 @@ SIZE_HEURISTIC = "min_max_side"  # min_max_side, nb_cells
 # french_text = europarl_raw.french.raw()
 # words = word_tokenize(french_text, language="french")
 
-# lexique = pd.read_csv("Lexique383.tsv", sep="\t")
-# words = lexique["ortho"].tolist()
-# print(f"Loaded {len(words)} words")
-# random.shuffle(words)
-# WORDS = words[:NB_WORDS]
-WORDS = ["ascension", "adaptabilité", "emprisonnant"]
+
+# ---------------------------------------------------------------
+# PARAMETERS
+# ---------------------------------------------------------------
+## WORDS LOADING
+NB_WORDS = 50
+lexique = pd.read_csv("Lexique383.tsv", sep="\t")
+words = lexique["ortho"].tolist()
+print(f"Loaded {len(words)} words")
+random.shuffle(words)
+WORDS = words[:NB_WORDS]
+accentless_words = []
+for word in WORDS:
+    accentless_words.append(unidecode(word))
+WORDS = accentless_words
+# WORDS = ["ascension", "adaptabilité", "emprisonnant"]
 print(f"Keeping {NB_WORDS} words : {WORDS}")
+max_word_size = max([len(word) for word in WORDS])
+
+# GRID PARAMETERS
+GRID_NB_ROWS = 10
+GRID_NB_COLUMNS = 10
+if GRID_NB_ROWS < max_word_size or GRID_NB_COLUMNS < max_word_size:
+    # extra_ratio = 0.5
+    extra_ratio = 0
+    final_grid_size = round(max_word_size * (1 + extra_ratio))
+    print(
+        f"THE LONGEST WORD HAS {max_word_size} letters, the grid size will be updated from {GRID_NB_COLUMNS}x{GRID_NB_ROWS} to {final_grid_size}x{final_grid_size}"
+    )
+    GRID_NB_COLUMNS = final_grid_size
+    GRID_NB_ROWS = final_grid_size
+else:
+    print(f"THE LONGEST WORD HAS {max_word_size} letters, the grid size will be {GRID_NB_COLUMNS}x{GRID_NB_ROWS}")
+
+# METHOD TO MAKE CROSSWORD
+# METHOD = 1  # iterate over all possible grid
+# METHOD = 2  # dumb grid maker
+# METHOD = 3  # dumb grid maker + shuffle spots
+# METHOD = 4  # dumb grid maker + shuffle spots + increase grid size
+# METHOD = 5  # force cross grid maker + shuffle spots + increase grid size
+# METHOD = 6  # check that force_cross and dumb function find same min grid size
+# METHOD = 7  # force cross grid maker without shuffling, only mixing h and v spots
+# METHOD = 8  # force cross grid maker no shuffle + check grid_size increase
+METHOD = 9  # check best size heuristic for force_cross_grid_maker_check_final_grid_size_increase function
+
+SIZE_HEURISTIC = "min_max_side"  # min_max_side, nb_cells
+CURRENT_BEST_GRID = None
+SIZE_TO_BEAT = math.inf
+
+# STATS
+NB_BRANCH_CUT = 0
+NB_LEAF_CUT = 0
+NB_WORD_NOT_PLACED = 0
+NB_REC = 0
+
+
+# PRINT RUN STATS
+def p_formula(w, nb_col, nb_rows):
+    return nb_col * (nb_rows - len(w) + 1) + nb_rows * (nb_col - len(w) + 1)
+
+
+def upper_bound_nb_possiblities(words, nb_columns, nb_rows):
+    tot = 1
+    for w in words:
+        p = p_formula(w, nb_columns, nb_rows)
+        # print("p_formula res ", p)
+        tot *= p
+    return tot
+
+
+# NB POSSIBILITIES WITH PARAMETERS
+
+nb_possibilities = upper_bound_nb_possiblities(WORDS, GRID_NB_COLUMNS, GRID_NB_ROWS)
+print(f"max_word_size = {max_word_size}, GRID_SIZE = {GRID_NB_COLUMNS}x{GRID_NB_ROWS}")
+print("RUN WITH PARAMETERS :")
+print(f"NB WORDS : {NB_WORDS}")
+print(f"GRID SIZE : {GRID_NB_COLUMNS}x{GRID_NB_ROWS}")
+print(f"ESTIMATED NB POSSIBLE GRID : {'{:.2e}'.format(nb_possibilities)}")
 
 
 ## CLASSES
@@ -109,43 +175,81 @@ class Grid:
         ]
         return row_spots, column_spots, row_spots + column_spots
 
+    def check_empty_cell(self, grid_column_id: int, grid_row_id: int) -> bool:
+        return isinstance(self.grid[grid_column_id][grid_row_id], EmptyCell)
+
+    def check_valid_cross(self, grid_column_id: int, grid_row_id: int, letter: str) -> bool:
+        return self.grid[grid_column_id][grid_row_id].letter == letter
+
     def check_cross(self, grid_column_id: int, grid_row_id: int, letter: str) -> bool:
         return (
             isinstance(self.grid[grid_column_id][grid_row_id], EmptyCell)
             or self.grid[grid_column_id][grid_row_id].letter == letter
         )
 
-    def check_valid_spot(self, word: str, spot: Spot) -> bool:
-        row_spots, column_spots, all_spots = self.available_spots
-        list_eq = [spot.__eq__(av_spot) for av_spot in all_spots]
-        # check if spot is in available_spots
-        isInAvailableSpots = any(list_eq)
-        if not isInAvailableSpots:
-            return False
+    def check_if_spot_is_valid_regarding_crosses(self, word: str, spot: Spot) -> bool:
+        isACross = False
+        match spot.orientation:
+            case 0:
+                for column_id in range(spot.column_id, spot.column_id + len(word)):
+                    # if not self.check_cross(column_id, spot.row_id, word[column_id - spot.column_id]):
+                    #     return False
+                    isEmptyCell = self.check_empty_cell(column_id, spot.row_id)
+                    if isEmptyCell:
+                        continue
+                    isValidCross = self.check_valid_cross(column_id, spot.row_id, word[column_id - spot.column_id])
+                    if not isValidCross:
+                        return False, True
+                    isACross = isACross or isValidCross
+            case 1:
+                for row_id in range(spot.row_id, spot.row_id + len(word)):
+                    # if not self.check_cross(spot.column_id, row_id, word[row_id - spot.row_id]):
+                    #     return False
+                    isEmptyCell = self.check_empty_cell(spot.column_id, row_id)
+                    if isEmptyCell:
+                        continue
+                    isValidCross = self.check_valid_cross(spot.column_id, row_id, word[row_id - spot.row_id])
+                    if not isValidCross:
+                        return False, True
+                    isACross = isACross or isValidCross
+        return True, isACross
 
-        # check if out of bounds
+    def check_if_spot_is_inbound(self, word: str, spot: Spot) -> bool:
         match spot.orientation:
             case 0:
                 isInbounds = spot.column_id + len(word) <= self.nb_columns
             case 1:
                 isInbounds = spot.row_id + len(word) <= self.nb_rows
+        return isInbounds
+
+    def check_if_spot_is_available(self, spot: Spot) -> bool:
+        row_spots, column_spots, all_spots = self.available_spots
+        list_eq = [spot.__eq__(av_spot) for av_spot in all_spots]
+        isInAvailableSpots = any(list_eq)
+        return isInAvailableSpots
+
+    def check_valid_spot(self, word: str, spot: Spot) -> bool:
+        # NO NEED IF check_valid_spot is called with grid.available_spots
+        # check if spot is in available_spots
+        # isInAvailableSpots = self.check_if_spot_is_available(spot)
+        # if not isInAvailableSpots:
+        #     return False
+
+        # check if out of bounds
+        isInbounds = self.check_if_spot_is_inbound(word, spot)
         if not isInbounds:
             return False
 
         # check if word crosses placed_word with different letters
-        match spot.orientation:
-            case 0:
-                for column_id in range(spot.column_id, spot.column_id + len(word)):
-                    if not self.check_cross(column_id, spot.row_id, word[column_id - spot.column_id]):
-                        return False
-            case 1:
-                for row_id in range(spot.row_id, spot.row_id + len(word)):
-                    if not self.check_cross(spot.column_id, row_id, word[row_id - spot.row_id]):
-                        return False
-        return True
+        isSpotValidForCrosses, _ = self.check_if_spot_is_valid_regarding_crosses(word, spot)
+        return isSpotValidForCrosses
+
+    def set_available_spots(self, row_spots, column_spots, all_spots):
+        self.available_spots = row_spots, column_spots, all_spots
 
     def place_word(self, word: str, spot: Spot) -> None:
-        assert self.check_valid_spot(word, spot)
+        # should be checked before calling the function, commented for computation
+        # assert self.check_valid_spot(word, spot)
 
         # remove spots from available spots
         # del_acolumn_spots =[]
@@ -153,15 +257,21 @@ class Grid:
         match spot.orientation:
             case 0:
                 for id_spot, row_spot in enumerate(row_spots):
-                    if row_spot.row_id == spot.row_id and row_spot.column_id in list(range(spot.column_id, len(word))):
+                    if (
+                        row_spot.row_id == spot.row_id
+                        and row_spot.column_id >= spot.column_id
+                        and row_spot.column_id < spot.column_id + len(word)
+                    ):
                         row_spots.pop(id_spot)
             case 1:
                 for id_spot, column_spot in enumerate(column_spots):
-                    if column_spot.column_id == spot.column_id and column_spot.row_id in list(
-                        range(spot.row_id, len(word))
+                    if (
+                        column_spot.column_id == spot.column_id
+                        and column_spot.column_id >= spot.row_id
+                        and column_spot.column_id < spot.row_id + len(word)
                     ):
                         column_spots.pop(id_spot)
-        self.available_spots = row_spots, column_spots, row_spots + column_spots
+        self.set_available_spots(row_spots, column_spots, row_spots + column_spots)
 
         # add occupied cells to grid
         match spot.orientation:
@@ -222,7 +332,7 @@ class Grid:
         for id_v, w in enumerate(v_w):
             print(f"V{id_v} [{w.spot.row_id},{w.spot.row_id}:{w.spot.row_id + len(w.word)}] : {w.word}")
 
-    def get_grid_min_max(self):
+    def get_final_grid_size(self):
         max_used_rows = -math.inf
         max_used_columns = -math.inf
         min_used_rows = math.inf
@@ -238,12 +348,64 @@ class Grid:
         nb_used_columns = max_used_columns - min_used_columns + 1
         return nb_used_rows, nb_used_columns
 
-    def get_grid_min_max_side(self):
-        nb_used_rows, nb_used_columns = self.get_grid_min_max()
+    def get_size_increase_score(self, word: str, spot: Spot):
+        max_used_rows = -math.inf
+        max_used_columns = -math.inf
+        min_used_rows = math.inf
+        min_used_columns = math.inf
+        # calculate for all occupied cell
+        for column in self.grid:
+            for cell in column:
+                if isinstance(cell, OccupiedCell):
+                    max_used_rows = max(max_used_rows, cell.row_id)
+                    max_used_columns = max(max_used_columns, cell.column_id)
+                    min_used_rows = min(min_used_rows, cell.row_id)
+                    min_used_columns = min(min_used_columns, cell.column_id)
+
+        # calculate for that word and spot
+        spot_min_row_id = spot.row_id
+        spot_min_column_id = spot.column_id
+        if spot.orientation == 0:
+            spot_max_row_id = spot.row_id
+            spot_max_column_id = spot.column_id + len(word)
+        else:
+            spot_max_row_id = spot.row_id + len(word)
+            spot_max_column_id = spot.column_id
+
+        nb_used_rows = max_used_rows - min_used_rows + 1
+        nb_used_columns = max_used_columns - min_used_columns + 1
+
+        nb_used_rows = max(0, nb_used_rows)
+        nb_used_columns = max(0, nb_used_columns)
+
+        nb_used_rows_2 = max(max_used_rows, spot_max_row_id) - min(min_used_rows, spot_min_row_id) + 1
+        nb_used_columns_2 = max(max_used_columns, spot_max_column_id) - min(min_used_columns, spot_min_column_id) + 1
+
+        if SIZE_HEURISTIC == "min_max_side":
+            return max(nb_used_rows, nb_used_columns, nb_used_rows_2, nb_used_columns_2) - max(
+                nb_used_rows, nb_used_columns
+            )
+        elif SIZE_HEURISTIC == "nb_cells":
+            return nb_used_rows_2 * nb_used_columns_2 - nb_used_rows * nb_used_columns
+        elif SIZE_HEURISTIC == "sum_side":
+            return (nb_used_rows_2 + nb_used_columns_2) - (nb_used_rows + nb_used_columns)
+        else:
+            raise NotImplementedError(f"SIZE_HEURISTIC {SIZE_HEURISTIC} has not been implemented.")
+
+    def get_biggest_final_grid_side(self):
+        nb_used_rows, nb_used_columns = self.get_final_grid_size()
         return max(nb_used_rows, nb_used_columns)
 
+    def get_nb_cells_final_grid(self):
+        nb_used_rows, nb_used_columns = self.get_final_grid_size()
+        return nb_used_rows * nb_used_columns
+
+    def get_sum_side_size_final_grid(self):
+        nb_used_rows, nb_used_columns = self.get_final_grid_size()
+        return nb_used_rows + nb_used_columns
+
     def get_grid_stats(self):
-        nb_used_rows, nb_used_columns = self.get_grid_min_max()
+        nb_used_rows, nb_used_columns = self.get_final_grid_size()
         nb_empty_cells_in_final_grid = 0
         for column_id in range(nb_used_columns):
             for row_id in range(nb_used_rows):
@@ -274,52 +436,15 @@ class Grid:
         return nb_used_rows, nb_used_columns, nb_horizontal_words, nb_vertical_words, nb_crosses
 
 
-# ---------------------
-# METHOD 1 : BRUTEFORCE
-# ---------------------
-# first_grid = Grid(GRID_NB_COLUMNS, GRID_NB_ROWS)
-
-# # Create first grid to have a min born
-# for id_word, word in enumerate(WORDS):
-#     print(f"Trying to place word n°{id_word} : {word}")
-#     row_spots, column_spots, all_spots = first_grid.available_spots
-#     isWordPlaced = False
-#     for spot in all_spots:
-#         if first_grid.check_valid_spot(word, spot):
-#             first_grid.place_word(word, spot)
-#             isWordPlaced = True
-#             break
-#     if not isWordPlaced:
-#         raise NotImplementedError(f"The word n°{id_word} : {word} could not be placed in grid")
-
-# first_grid.print_grid()
-# nb_used_rows, nb_used_columns, nb_horizontal_words, nb_vertical_words, nb_crosses = first_grid.get_grid_stats()
-
-## START FROM FIRST GRID
-# CURRENT_BEST_GRID = first_grid
-# if SIZE_HEURISTIC == "nb_cells":
-#     SIZE_TO_BEAT = nb_used_rows * nb_used_columns
-# elif SIZE_HEURISTIC == "min_max_side":
-#     SIZE_TO_BEAT = max(nb_used_rows, nb_used_columns)
-# else:
-#     raise NotImplementedError(f"Unknown size heuristic : {SIZE_HEURISTIC}")
-
-## START FROM ZERO
-CURRENT_BEST_GRID = None
-SIZE_TO_BEAT = math.inf
-NB_BRANCH_CUT = 0
-NB_LEAF_CUT = 0
-NB_WORD_NOT_PLACED = 0
-NB_REC = 0
-
-
 def check_size_heuristic(grid):
     global SIZE_TO_BEAT
-    # if SIZE_HEURISTIC == "nb_cells":
-    #     size_to_beat = nb_used_rows * nb_used_columns
-    if SIZE_HEURISTIC == "min_max_side":
-        size = grid.get_grid_min_max_side()
-        return size, size <= SIZE_TO_BEAT
+    if SIZE_HEURISTIC == "nb_cells":
+        size = grid.get_nb_cells_final_grid()
+    elif SIZE_HEURISTIC == "min_max_side":
+        size = grid.get_biggest_final_grid_side()
+    elif SIZE_HEURISTIC == "sum_side":
+        size = grid.get_sum_side_size_final_grid()
+    return size, size <= SIZE_TO_BEAT
 
 
 def set_size_to_beat(size, grid):
@@ -330,7 +455,10 @@ def set_size_to_beat(size, grid):
         print(f"BETTER GRID FOUND : score = {size}")
 
 
-def place_word(grid, available_words):
+# ---------------------------------------------------------------
+# METHOD 1 : BRUTEFORCE : ITERATE OVER ALL POSSIBLE GRID
+# ---------------------------------------------------------------
+def recursive_word_placement(grid, available_words):
     global NB_REC, NB_BRANCH_CUT, NB_LEAF_CUT, NB_WORD_NOT_PLACED
     NB_REC += 1
     available_words_copy = copy.deepcopy(available_words)
@@ -340,7 +468,7 @@ def place_word(grid, available_words):
     for spot in all_spots:
         if grid.check_valid_spot(word, spot):
             grid_copy = copy.deepcopy(grid)
-            grid_copy.place_word(word, spot)
+            grid_copy.recursive_word_placement(word, spot)
             isWordPlaced = True
             # check if grid is already bigger than current best complete grid
             size, boolean = check_size_heuristic(grid_copy)
@@ -356,7 +484,7 @@ def place_word(grid, available_words):
                     continue
                 else:
                     # continue branching
-                    place_word(grid_copy, available_words_copy)
+                    recursive_word_placement(grid_copy, available_words_copy)
 
     # the word cannot be placed in the current grid
     if not isWordPlaced:
@@ -365,45 +493,384 @@ def place_word(grid, available_words):
         return None
 
 
-def p_formula(w, nb_col, nb_rows):
-    return nb_col * (nb_rows - len(w) + 1) + nb_rows * (nb_col - len(w) + 1)
+## RUN METHOD 1
+if METHOD == 1:
+    grid = Grid(GRID_NB_COLUMNS, GRID_NB_ROWS)
+    available_words = WORDS
+    start_time = time.time()
+    recursive_word_placement(grid, available_words)
+    end_time = time.time()
+    if CURRENT_BEST_GRID is None:
+        print(f"NO GRID WAS FOUND WITH THIS GRID SIZE {GRID_NB_COLUMNS} {GRID_NB_ROWS}")
+    else:
+        print(f"BEST GRID FOUND HAS SCORE = {SIZE_TO_BEAT}")
+        CURRENT_BEST_GRID.print_grid()
+        CURRENT_BEST_GRID.get_grid_stats()
+    print(f"COMPUTATION TIME : {end_time - start_time:.2f}s")
+    print(
+        f"COMPUTATION STATS : NB_REC={NB_REC} NB_BRANCH_CUT={NB_BRANCH_CUT} NB_LEAF_CUT={NB_LEAF_CUT} NB_WORD_NOT_PLACED={NB_WORD_NOT_PLACED}"
+    )
+    print("nb possibility ", nb_possibilities)
 
 
-def upper_bound_nb_possiblities(words, grid):
-    tot = 1
-    for w in words:
-        p = p_formula(w, grid.nb_columns, grid.nb_rows)
-        print("p_formula res ", p)
-        tot *= p
-    return tot
+# ---------------------------------
+# METHOD 2 : DUMB GRID MAKER
+# ---------------------------------
+def dumb_grid_maker(grid, available_words):
+    # Create first grid to have a min born
+    for id_word, word in enumerate(available_words):
+        # print(f"Trying to place word n°{id_word} : {word}")
+        row_spots, column_spots, all_spots = grid.available_spots
+        isWordPlaced = False
+        for spot in all_spots:
+            if grid.check_valid_spot(word, spot):
+                grid.place_word(word, spot)
+                isWordPlaced = True
+                break
+        if not isWordPlaced:
+            return None
+    size, boolean = check_size_heuristic(grid)
+    set_size_to_beat(size, grid)
 
 
-## ITERATE OVER ALL POSSIBLE GRID
-max_word_size = max([len(word) for word in WORDS])
-# extra_ratio = 0.5
-extra_ratio = 0
-GRID_NB_COLUMNS = round(max_word_size * (1 + extra_ratio))
-GRID_NB_ROWS = round(max_word_size * (1 + extra_ratio))
+## RUN METHOD 2
+if METHOD == 2:
+    grid = Grid(GRID_NB_COLUMNS, GRID_NB_ROWS)
+    available_words = WORDS
+    start_time = time.time()
+    dumb_grid_maker(grid, available_words)
+    end_time = time.time()
+    # grid.print_grid()
+    # grid.get_grid_stats()
+    if CURRENT_BEST_GRID is None:
+        print(f"NO GRID WAS FOUND WITH THIS GRID SIZE {GRID_NB_COLUMNS} {GRID_NB_ROWS}")
+    else:
+        print(f"BEST GRID FOUND HAS SCORE = {SIZE_TO_BEAT}")
+        CURRENT_BEST_GRID.print_grid()
+        CURRENT_BEST_GRID.get_grid_stats()
+    print(f"COMPUTATION TIME : {end_time - start_time:.2f}s")
 
 
-grid = Grid(GRID_NB_COLUMNS, GRID_NB_ROWS)
-nb_spots = GRID_NB_COLUMNS * GRID_NB_ROWS * 2
-nb_possibilities = upper_bound_nb_possiblities(WORDS, grid)
-print(f"max_word_size = {max_word_size}, GRID_SIZE = {GRID_NB_COLUMNS}x{GRID_NB_ROWS}")
-print("nb possibility ", nb_possibilities)
-available_words = WORDS
-start_time = time.time()
-place_word(grid, available_words)
-end_time = time.time()
-if CURRENT_BEST_GRID is None:
-    print(f"NO GRID WAS FOUND WITH THIS GRID SIZE {GRID_NB_COLUMNS} {GRID_NB_ROWS}")
-else:
-    print(f"BEST GRID FOUND HAS SCORE = {SIZE_TO_BEAT}")
-    CURRENT_BEST_GRID.print_grid()
-    CURRENT_BEST_GRID.get_grid_stats()
-print(f"COMPUTATION TIME : {end_time - start_time:.2f}s")
-NB_REC, NB_BRANCH_CUT, NB_LEAF_CUT, NB_WORD_NOT_PLACED
-print(
-    f"COMPUTATION STATS : NB_REC={NB_REC} NB_BRANCH_CUT={NB_BRANCH_CUT} NB_LEAF_CUT={NB_LEAF_CUT} NB_WORD_NOT_PLACED={NB_WORD_NOT_PLACED}"
-)
-print("nb possibility ", nb_possibilities)
+# -----------------------------------------------------
+# METHOD 3 : DUMB GRID MAKER but spots order randomized
+# -----------------------------------------------------
+def set_available_spots_shuffle(self, row_spots, column_spots, all_spots):
+    random.shuffle(all_spots)
+    self.available_spots = row_spots, column_spots, all_spots
+
+
+## RUN METHOD 3
+if METHOD == 3:
+    grid = Grid(GRID_NB_COLUMNS, GRID_NB_ROWS)
+    grid.set_available_spots = partial(set_available_spots_shuffle, grid)
+    row_spots, column_spots, all_spots = grid.available_spots
+    random.shuffle(row_spots)
+    random.shuffle(column_spots)
+    random.shuffle(all_spots)
+    grid.available_spots = row_spots, column_spots, all_spots
+    available_words = WORDS
+    start_time = time.time()
+    dumb_grid_maker(grid, available_words)
+    end_time = time.time()
+    # grid.print_grid()
+    # grid.get_grid_stats()
+    if CURRENT_BEST_GRID is None:
+        print(f"NO GRID WAS FOUND WITH THIS GRID SIZE {GRID_NB_COLUMNS} {GRID_NB_ROWS}")
+    else:
+        print(f"BEST GRID FOUND HAS SCORE = {SIZE_TO_BEAT}")
+        CURRENT_BEST_GRID.print_grid()
+        CURRENT_BEST_GRID.get_grid_stats()
+    print(f"COMPUTATION TIME : {end_time - start_time:.2f}s")
+
+# --------------------------------------------------------------------------------------------
+# METHOD 4 : DUMB GRID MAKER + spots order randomized + INCREASE GRID SIZE IF NO GRID IS FOUND
+# --------------------------------------------------------------------------------------------
+## RUN METHOD 4
+if METHOD == 4:
+    aGridWasFound = False
+    while not aGridWasFound:
+        grid = Grid(GRID_NB_COLUMNS, GRID_NB_ROWS)
+        grid.set_available_spots = partial(set_available_spots_shuffle, grid)
+        row_spots, column_spots, all_spots = grid.available_spots
+        random.shuffle(row_spots)
+        random.shuffle(column_spots)
+        random.shuffle(all_spots)
+        grid.available_spots = row_spots, column_spots, all_spots
+        available_words = WORDS
+        start_time = time.time()
+        dumb_grid_maker(grid, available_words)
+        end_time = time.time()
+        if CURRENT_BEST_GRID is None:
+            print(f"NO GRID WAS FOUND WITH THIS GRID SIZE {GRID_NB_COLUMNS} {GRID_NB_ROWS}")
+        else:
+            aGridWasFound = True
+            print(f"BEST GRID FOUND HAS SCORE = {SIZE_TO_BEAT}")
+            CURRENT_BEST_GRID.print_grid()
+            CURRENT_BEST_GRID.get_grid_stats()
+        print(f"COMPUTATION TIME : {end_time - start_time:.2f}s")
+        GRID_NB_COLUMNS += 1
+        GRID_NB_ROWS += 1
+
+
+# --------------------------------------------------------------------------------------------
+# METHOD 5 : FORCE CROSS GRID MAKER + spots order randomized + INCREASE GRID SIZE IF NO GRID IS FOUND
+# --------------------------------------------------------------------------------------------
+def force_cross_grid_maker(grid, available_words):
+    # Create first grid to have a min born
+    for id_word, word in enumerate(available_words):
+        # print(f"Trying to place word n°{id_word} : {word}")
+        row_spots, column_spots, all_spots = grid.available_spots
+        isWordPlaced = False
+        valid_spots = []
+        for spot in all_spots:
+            isInbound = grid.check_if_spot_is_inbound(word, spot)
+            if isInbound:
+                isValidForCrosses, isACross = grid.check_if_spot_is_valid_regarding_crosses(word, spot)
+                if isValidForCrosses:
+                    valid_spots.append(spot)
+                    if isACross:
+                        grid.place_word(word, spot)
+                        isWordPlaced = True
+                        break
+        if not isWordPlaced and len(valid_spots) > 0:
+            first_valid_spot = valid_spots.pop(0)
+            grid.place_word(word, first_valid_spot)
+            isWordPlaced = True
+        if not isWordPlaced:
+            return None
+    size, boolean = check_size_heuristic(grid)
+    set_size_to_beat(size, grid)
+
+
+## RUN METHOD 5
+if METHOD == 5:
+    aGridWasFound = False
+    while not aGridWasFound:
+        grid = Grid(GRID_NB_COLUMNS, GRID_NB_ROWS)
+        grid.set_available_spots = partial(set_available_spots_shuffle, grid)
+        row_spots, column_spots, all_spots = grid.available_spots
+        random.shuffle(row_spots)
+        random.shuffle(column_spots)
+        random.shuffle(all_spots)
+        grid.available_spots = row_spots, column_spots, all_spots
+        available_words = WORDS
+        start_time = time.time()
+        force_cross_grid_maker(grid, available_words)
+        end_time = time.time()
+        if CURRENT_BEST_GRID is None:
+            print(f"NO GRID WAS FOUND WITH THIS GRID SIZE {GRID_NB_COLUMNS} {GRID_NB_ROWS}")
+        else:
+            aGridWasFound = True
+            print(f"BEST GRID FOUND HAS SCORE = {SIZE_TO_BEAT}")
+            CURRENT_BEST_GRID.print_grid()
+            CURRENT_BEST_GRID.get_grid_stats()
+        print(f"COMPUTATION TIME : {end_time - start_time:.2f}s")
+        GRID_NB_COLUMNS += 1
+        GRID_NB_ROWS += 1
+
+# --------------------------------------------------------------------------------------------
+# METHOD 6 : VERIFY THAT force_cross and dumb function find the same min grid size
+# --------------------------------------------------------------------------------------------
+## RUN METHOD 6
+if METHOD == 6:
+    # aGridWasFound = False
+    force_cross_found_a_grid = False
+    dumb_found_a_grid = False
+    while not (force_cross_found_a_grid or dumb_found_a_grid):
+        grid = Grid(GRID_NB_COLUMNS, GRID_NB_ROWS)
+        grid.set_available_spots = partial(set_available_spots_shuffle, grid)
+        row_spots, column_spots, all_spots = grid.available_spots
+        random.shuffle(row_spots)
+        random.shuffle(column_spots)
+        random.shuffle(all_spots)
+        grid.available_spots = row_spots, column_spots, all_spots
+        available_words = WORDS
+
+        # run force_cross
+        start_time = time.time()
+        force_cross_grid_maker(grid, available_words)
+        end_time = time.time()
+        if CURRENT_BEST_GRID is None:
+            print(f"NO GRID WAS FOUND WITH THIS GRID SIZE {GRID_NB_COLUMNS} {GRID_NB_ROWS}")
+        else:
+            force_cross_found_a_grid = True
+            print(f"BEST GRID FOUND HAS SCORE = {SIZE_TO_BEAT}")
+            CURRENT_BEST_GRID.print_grid()
+            CURRENT_BEST_GRID.get_grid_stats()
+        print(f"COMPUTATION TIME : {end_time - start_time:.2f}s")
+
+        # run dumb
+        CURRENT_BEST_GRID = None
+        SIZE_TO_BEAT = math.inf
+        start_time_dumb = time.time()
+        dumb_grid_maker(grid, available_words)
+        end_time_dumb = time.time()
+        if CURRENT_BEST_GRID is None:
+            print(f"NO GRID WAS FOUND WITH THIS GRID SIZE {GRID_NB_COLUMNS} {GRID_NB_ROWS}")
+        else:
+            dumb_found_a_grid = True
+            print(f"BEST GRID FOUND HAS SCORE = {SIZE_TO_BEAT}")
+            CURRENT_BEST_GRID.print_grid()
+            CURRENT_BEST_GRID.get_grid_stats()
+        print(f"COMPUTATION TIME : {end_time - start_time:.2f}s")
+
+        GRID_NB_COLUMNS += 1
+        GRID_NB_ROWS += 1
+    print(
+        f"\nForce_cross {'✅ found' if force_cross_found_a_grid else '❌ did not find'} a grid of size {GRID_NB_COLUMNS}x{GRID_NB_ROWS}."
+    )
+    print(
+        f"Dumb {'✅ found' if dumb_found_a_grid else '❌ did not find'} a grid of size {GRID_NB_COLUMNS}x{GRID_NB_ROWS}."
+    )
+
+
+# --------------------------------------------------------------------------------------------
+# METHOD 7 : force_cross without shuffling spots (to target top left corner spots first)
+# --------------------------------------------------------------------------------------------
+def set_available_spots_no_shuffle(self, row_spots, column_spots, all_spots):
+    match random.randint(0, 1):
+        case 0:
+            all_spots = list(itertools.chain.from_iterable(zip(row_spots, column_spots)))
+        case 1:
+            all_spots = list(itertools.chain.from_iterable(zip(column_spots, row_spots)))
+    self.available_spots = row_spots, column_spots, all_spots
+
+
+## RUN METHOD 7
+if METHOD == 7:
+
+    aGridWasFound = False
+    while not aGridWasFound:
+        grid = Grid(GRID_NB_COLUMNS, GRID_NB_ROWS)
+        grid.set_available_spots = partial(set_available_spots_no_shuffle, grid)
+        # row_spots, column_spots, all_spots = grid.available_spots
+        # grid.set_available_spots(row_spots, column_spots, all_spots)
+        grid.set_available_spots(*grid.available_spots)
+        available_words = WORDS
+        start_time = time.time()
+        force_cross_grid_maker(grid, available_words)
+        end_time = time.time()
+        if CURRENT_BEST_GRID is None:
+            print(f"NO GRID WAS FOUND WITH THIS GRID SIZE {GRID_NB_COLUMNS} {GRID_NB_ROWS}")
+        else:
+            aGridWasFound = True
+            print(f"BEST GRID FOUND HAS SCORE = {SIZE_TO_BEAT}")
+            CURRENT_BEST_GRID.print_grid()
+            CURRENT_BEST_GRID.get_grid_stats()
+        print(f"COMPUTATION TIME : {end_time - start_time:.2f}s")
+        GRID_NB_COLUMNS += 1
+        GRID_NB_ROWS += 1
+
+
+# --------------------------------------------------------------------------------------------------
+# METHOD 8 : force_cross no shuffle + prioritize the spot that least increase the final_grid_size
+# --------------------------------------------------------------------------------------------------
+def force_cross_grid_maker_check_final_grid_size_increase(grid, available_words):
+    # Create first grid to have a min born
+    for id_word, word in enumerate(available_words):
+        # print(f"Trying to place word n°{id_word} : {word}")
+        row_spots, column_spots, all_spots = grid.available_spots
+        valid_spots = []
+        for spot in all_spots:
+            isInbound = grid.check_if_spot_is_inbound(word, spot)
+            if isInbound:
+                isValidForCrosses, isACross = grid.check_if_spot_is_valid_regarding_crosses(word, spot)
+                if isValidForCrosses:
+                    size_increase_score = grid.get_size_increase_score(word, spot)
+                    valid_spots.append([spot, size_increase_score, False])
+                    if isACross:
+                        valid_spots.append([spot, size_increase_score, True])
+                    else:
+                        valid_spots.append([spot, size_increase_score, False])
+        if len(valid_spots) == 0:
+            return None
+        else:
+            bestCrossScore = math.inf
+            bestCrossSpot = None
+            bestNonCrossScore = math.inf
+            bestNonCrossSpot = None
+            for spot, size_increase_score, isCross in valid_spots:
+                if isCross:
+                    if bestCrossScore > size_increase_score:
+                        bestCrossScore = size_increase_score
+                        bestCrossSpot = spot
+                else:
+                    if bestNonCrossScore > size_increase_score:
+                        bestNonCrossScore = size_increase_score
+                        bestNonCrossSpot = spot
+            if bestCrossScore <= bestNonCrossScore:
+                spot = bestCrossSpot
+            else:
+                spot = bestNonCrossSpot
+            grid.place_word(word, spot)
+    size, boolean = check_size_heuristic(grid)
+    set_size_to_beat(size, grid)
+
+
+## RUN METHOD 8
+if METHOD == 8:
+    aGridWasFound = False
+    while not aGridWasFound:
+        grid = Grid(GRID_NB_COLUMNS, GRID_NB_ROWS)
+        grid.set_available_spots = partial(set_available_spots_no_shuffle, grid)
+        # row_spots, column_spots, all_spots = grid.available_spots
+        # grid.set_available_spots(row_spots, column_spots, all_spots)
+        grid.set_available_spots(*grid.available_spots)
+        available_words = WORDS
+        start_time = time.time()
+        force_cross_grid_maker_check_final_grid_size_increase(grid, available_words)
+        end_time = time.time()
+        if CURRENT_BEST_GRID is None:
+            print(f"NO GRID WAS FOUND WITH THIS GRID SIZE {GRID_NB_COLUMNS} {GRID_NB_ROWS}")
+        else:
+            aGridWasFound = True
+            print(f"BEST GRID FOUND HAS SCORE = {SIZE_TO_BEAT}")
+            CURRENT_BEST_GRID.print_grid()
+            CURRENT_BEST_GRID.get_grid_stats()
+        print(f"COMPUTATION TIME : {end_time - start_time:.2f}s")
+        GRID_NB_COLUMNS += 1
+        GRID_NB_ROWS += 1
+
+
+# --------------------------------------------------------------------------------------------------
+# METHOD 9 : check best size_heuristic for force_cross_grid_maker_check_final_grid_size_increase function
+# --------------------------------------------------------------------------------------------------
+## RUN METHOD 9
+if METHOD == 9:
+
+    starting_nb_columns = GRID_NB_COLUMNS
+    starting_nb_rows = GRID_NB_ROWS
+    best_grid_pre_heuristic = {}
+    for heuristic in ["min_max_side", "nb_cells", "sum_side"]:
+        SIZE_HEURISTIC = heuristic
+        GRID_NB_COLUMNS = starting_nb_columns
+        GRID_NB_ROWS = starting_nb_rows
+        CURRENT_BEST_GRID = None
+        SIZE_TO_BEAT = math.inf
+
+        aGridWasFound = False
+        while not aGridWasFound:
+            grid = Grid(GRID_NB_COLUMNS, GRID_NB_ROWS)
+            grid.set_available_spots = partial(set_available_spots_no_shuffle, grid)
+            grid.set_available_spots(*grid.available_spots)
+            available_words = WORDS
+            start_time = time.time()
+            force_cross_grid_maker_check_final_grid_size_increase(grid, available_words)
+            end_time = time.time()
+            if CURRENT_BEST_GRID is None:
+                print(f"NO GRID WAS FOUND WITH THIS GRID SIZE {GRID_NB_COLUMNS} {GRID_NB_ROWS}")
+            else:
+                aGridWasFound = True
+                print(f"BEST GRID FOUND HAS SCORE = {SIZE_TO_BEAT}")
+                CURRENT_BEST_GRID.print_grid()
+                CURRENT_BEST_GRID.get_grid_stats()
+            print(f"COMPUTATION TIME : {end_time - start_time:.2f}s")
+            GRID_NB_COLUMNS += 1
+            GRID_NB_ROWS += 1
+
+        best_grid_pre_heuristic[heuristic] = grid
+
+    print("\n")
+    for heuristic in best_grid_pre_heuristic:
+        print(f"BEST GRID FOR HEURISTIC {heuristic}")
+        best_grid_pre_heuristic[heuristic].get_grid_stats()
