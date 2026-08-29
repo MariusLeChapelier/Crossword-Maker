@@ -6,6 +6,7 @@
 from abc import ABC
 from functools import partial
 import math
+from pathlib import Path
 import time
 import pandas as pd
 import random
@@ -66,7 +67,8 @@ else:
 # METHOD = 6  # check that force_cross and dumb function find same min grid size
 # METHOD = 7  # force cross grid maker without shuffling, only mixing h and v spots
 # METHOD = 8  # force cross grid maker no shuffle + check grid_size increase
-METHOD = 9  # check best size heuristic for force_cross_grid_maker_check_final_grid_size_increase function
+# METHOD = 9  # check best size heuristic for force_cross_grid_maker_check_final_grid_size_increase function
+METHOD = 10
 
 SIZE_HEURISTIC = "min_max_side"  # min_max_side, nb_cells
 CURRENT_BEST_GRID = None
@@ -126,6 +128,12 @@ class Cell(ABC):
         self.column_id = column_id
         self.row_id = row_id
 
+    def __str__(self):
+        return " "
+
+    def __repr__(self):
+        return self.__str__()
+
 
 class EmptyCell(Cell):
     def __init__(self, *args, **kwargs):
@@ -136,6 +144,9 @@ class OccupiedCell(Cell):
     def __init__(self, letter: str, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.letter = letter
+
+    def __str__(self):
+        return self.letter
 
 
 class PlacedWord:
@@ -874,3 +885,18 @@ if METHOD == 9:
     for heuristic in best_grid_pre_heuristic:
         print(f"BEST GRID FOR HEURISTIC {heuristic}")
         best_grid_pre_heuristic[heuristic].get_grid_stats()
+
+        # save grid as csv
+        grid_save_path = "grid_result/"
+        df = pd.DataFrame(best_grid_pre_heuristic[heuristic].grid)
+        df = df.replace(" ", pd.NA).dropna(how="all").dropna(axis=1, how="all")
+        df.to_csv(f"{grid_save_path}{heuristic}_res.csv", index=False, header=False)
+
+# for grid_res in Path("grid_result").iterdir():
+#     if not grid_res.is_file():
+#         continue
+#     if not grid_res.suffix == ".csv":
+#         continue
+#     df = pd.read_csv(grid_res)
+#     df = df.replace(" ", pd.NA).dropna(how="all").dropna(axis=1, how="all")
+#     df.to_csv(grid_res, index=False, header=False)

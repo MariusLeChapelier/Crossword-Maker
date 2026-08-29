@@ -1,0 +1,122 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: #f4f4f5;
+  color: #1a1a1a;
+  margin: 0;
+  padding: 2rem 1rem;
+}
+
+.container {
+  max-width: 700px;
+  margin: 0 auto;
+}
+
+h1 {
+  font-size: 1.5rem;
+  margin-bottom: 1rem;
+}
+
+label {
+  display: block;
+  font-size: 0.9rem;
+  margin-bottom: 0.25rem;
+  color: #555;
+}
+
+textarea {
+  width: 100%;
+  font-family: inherit;
+  font-size: 1rem;
+  padding: 0.5rem;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  resize: vertical;
+}
+
+.controls {
+  display: flex;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+
+button {
+  padding: 0.5rem 1rem;
+  font-size: 0.95rem;
+  border: none;
+  border-radius: 6px;
+  background: #2563eb;
+  color: white;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+button:disabled {
+  background: #a3a3a3;
+  cursor: not-allowed;
+}
+
+#clear-btn {
+  background: #6b7280;
+}
+
+#clear-btn:hover {
+  background: #4b5563;
+}
+
+#status {
+  min-height: 1.2rem;
+  font-size: 0.9rem;
+  color: #444;
+}
+
+#grid-container {
+  margin-top: 1rem;
+  display: flex;
+  justify-content: center;
+}
+
+.grid {
+  display: grid;
+  gap: 2px;
+  background: #ccc;
+  border: 2px solid #333;
+  width: fit-content;
+}
+
+.cell {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.cell.filled {
+  background: white;
+}
+
+.cell.empty {
+  background: #1a1a1a;
+}
+
+.cell.horiz-word {
+  box-shadow: inset 0 3px 0 0 #dc2626;
+}
+
+.cell.vert-word {
+  box-shadow: inset 3px 0 0 0 #2563eb;
+}
+
+/* a cell can be part of both a horizontal and a vertical word at once */
+.cell.horiz-word.vert-word {
+  box-shadow: inset 0 3px 0 0 #dc2626, inset 3px 0 0 0 #2563eb;
+}
