@@ -3,6 +3,8 @@ const exportBtn = document.getElementById("export-btn");
 const clearBtn = document.getElementById("clear-btn");
 const wordsInput = document.getElementById("words");
 const randomBtn = document.getElementById("random-btn");
+const methodSelect = document.getElementById("method");
+const separateBtn = document.getElementById("separate-btn");
 const totalWordsInput = document.getElementById("total-words");
 const statusEl = document.getElementById("status");
 const gridContainer = document.getElementById("grid-container");
@@ -10,6 +12,13 @@ const gridContainer = document.getElementById("grid-container");
 let lastGrid = null; // keep the most recent grid around for CSV export
 
 let randomWordsOn = false;
+let keepWordsApart = true;
+
+separateBtn.addEventListener("click", () => {
+  keepWordsApart = !keepWordsApart;
+  separateBtn.setAttribute("aria-pressed", String(keepWordsApart));
+  separateBtn.textContent = `Keep words apart: ${keepWordsApart ? "on" : "off"}`;
+});
 
 randomBtn.addEventListener("click", () => {
   randomWordsOn = !randomWordsOn;
@@ -48,7 +57,13 @@ generateBtn.addEventListener("click", async () => {
     const response = await fetch("/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ words, size: 15, total_words: randomWordsOn ? totalWords : null }),
+      body: JSON.stringify({
+        words,
+        size: 15,
+        total_words: randomWordsOn ? totalWords : null,
+        method: Number(methodSelect.value),
+        allow_touching: !keepWordsApart,
+      }),
     });
 
     if (!response.ok) {

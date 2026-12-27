@@ -12,8 +12,19 @@
     <label for="words">Words (comma-separated)</label>
     <textarea id="words" rows="3" placeholder="PYTHON, GRID, CROSSWORD, CODE"></textarea>
 
-    <div class="random-controls">
-      <button id="random-btn" type="button" aria-pressed="false">Random words: off</button>
+    <div class="option-controls">
+      <select id="method" aria-label="Generation method">
+        <option value="8">Method 8: smallest grid</option>
+        <option value="10">Method 10: most crossings, any size</option>
+        <option value="11">Method 11: most crossings, then smallest grid</option>
+        <option value="12" selected>Method 12: method 11 + retry isolated words</option>
+      </select>
+      <button id="separate-btn" class="toggle-btn" type="button" aria-pressed="true"
+              title="When on, words can't be side by side or end to end">Keep words apart: on</button>
+    </div>
+
+    <div class="option-controls">
+      <button id="random-btn" class="toggle-btn" type="button" aria-pressed="false">Random words: off</button>
       <input id="total-words" type="number" min="1" max="100" step="1"
              placeholder="Total number of words" aria-label="Total number of words" disabled />
     </div>

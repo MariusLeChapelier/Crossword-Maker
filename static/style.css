@@ -37,18 +37,28 @@ textarea {
   resize: vertical;
 }
 
-.random-controls {
+.option-controls {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
   margin-top: 1rem;
 }
 
-#random-btn[aria-pressed="false"] {
+.toggle-btn[aria-pressed="false"] {
   background: #6b7280;
 }
 
-#random-btn[aria-pressed="true"] {
+.toggle-btn[aria-pressed="true"] {
   background: #16a34a;
+}
+
+#method {
+  font-family: inherit;
+  font-size: 0.95rem;
+  padding: 0.5rem;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  background: white;
 }
 
 #total-words {

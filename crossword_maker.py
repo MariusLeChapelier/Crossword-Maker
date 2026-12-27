@@ -14,7 +14,7 @@ import copy
 import itertools
 from unidecode import unidecode
 
-from crossword_maker_light import find_most_crosses_spot
+from crossword_maker_light import place_words_crosses_first, place_words_most_crosses
 
 # nlp = spacy.load("fr_core_news_sm")
 # doc = nlp(sentences[0])
@@ -71,8 +71,12 @@ else:
 # METHOD = 7  # force cross grid maker without shuffling, only mixing h and v spots
 # METHOD = 8  # force cross grid maker no shuffle + check grid_size increase
 # METHOD = 9  # check best size heuristic for force_cross_grid_maker_check_final_grid_size_increase function
-# METHOD = 11  # most real crosses, then smallest size increase, words never touch (used by the webpage)
+# METHOD = 11  # most real crosses, then smallest size increase
+# METHOD = 12  # method 11 + longest words first + words that can't cross yet are retried after the others
 METHOD = 10
+
+# Can words be side by side or end to end ? (only used by methods 11 and 12, the others always allow it)
+ALLOW_TOUCHING = False
 
 SIZE_HEURISTIC = "nb_crosses"  # min_max_side, nb_cells, nb_crosses
 CURRENT_BEST_GRID = None
@@ -1035,15 +1039,12 @@ if METHOD == 10:
 
 
 # --------------------------------------------------------------------------------------------------
-# METHOD 11 : most real crosses, then smallest size increase, and words never touch side by side
+# METHOD 11 : most real crosses, then smallest size increase
 # --------------------------------------------------------------------------------------------------
-# find_most_crosses_spot is in crossword_maker_light.py, so that the webpage uses exactly the same code
+# the word placement is in crossword_maker_light.py, so that the webpage uses exactly the same code
 def grid_maker_most_crosses(grid, available_words):
-    for word in available_words:
-        spot = find_most_crosses_spot(grid, word)
-        if spot is None:
-            return None
-        grid.place_word(word, spot)
+    if not place_words_most_crosses(grid, available_words, ALLOW_TOUCHING):
+        return None
     size, boolean = check_size_heuristic(grid)
     set_size_to_beat(size, grid)
 
@@ -1060,6 +1061,41 @@ if METHOD == 11:
         available_words = WORDS
         start_time = time.time()
         grid_maker_most_crosses(grid, available_words)
+        end_time = time.time()
+        if CURRENT_BEST_GRID is None:
+            print(f"NO GRID WAS FOUND WITH THIS GRID SIZE {GRID_NB_COLUMNS} {GRID_NB_ROWS}")
+        else:
+            aGridWasFound = True
+            print(f"BEST GRID FOUND HAS SCORE = {SIZE_TO_BEAT}")
+            CURRENT_BEST_GRID.print_grid()
+            CURRENT_BEST_GRID.get_grid_stats()
+        print(f"COMPUTATION TIME : {end_time - start_time:.2f}s")
+        GRID_NB_COLUMNS += 1
+        GRID_NB_ROWS += 1
+
+
+# --------------------------------------------------------------------------------------------------
+# METHOD 12 : method 11 + longest words first + words that can't cross yet are retried after the others
+# --------------------------------------------------------------------------------------------------
+def grid_maker_crosses_first(grid, available_words):
+    if not place_words_crosses_first(grid, available_words, ALLOW_TOUCHING):
+        return None
+    size, boolean = check_size_heuristic(grid)
+    set_size_to_beat(size, grid)
+
+
+# RUN METHOD 12
+if METHOD == 12:
+    aGridWasFound = False
+    while not aGridWasFound:
+        grid = Grid(GRID_NB_COLUMNS, GRID_NB_ROWS)
+        grid.set_available_spots = partial(set_available_spots_no_shuffle, grid)
+        # row_spots, column_spots, all_spots = grid.available_spots
+        # grid.set_available_spots(row_spots, column_spots, all_spots)
+        grid.set_available_spots(*grid.available_spots)
+        available_words = WORDS
+        start_time = time.time()
+        grid_maker_crosses_first(grid, available_words)
         end_time = time.time()
         if CURRENT_BEST_GRID is None:
             print(f"NO GRID WAS FOUND WITH THIS GRID SIZE {GRID_NB_COLUMNS} {GRID_NB_ROWS}")

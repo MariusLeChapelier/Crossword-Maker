@@ -469,20 +469,74 @@ def set_available_spots_no_shuffle(self, row_spots, column_spots, all_spots):
 
 
 # --------------------------------------------------------------------------------------------------
+# RULES SHARED BY THE METHODS : overlaps and touching words
+# --------------------------------------------------------------------------------------------------
+def get_spot_cells(word: str, spot: Spot) -> list[Tuple[int, int]]:
+    if spot.orientation == 0:
+        return [(spot.column_id + i, spot.row_id) for i in range(len(word))]
+    return [(spot.column_id, spot.row_id + i) for i in range(len(word))]
+
+
+def get_placed_letters(grid) -> Tuple[dict, dict]:
+    """Return the letters already placed, by cell, and the cells used by the words of each orientation."""
+    letters = {}  # (column_id, row_id) -> letter
+    cells_per_orientation = {0: set(), 1: set()}
+    for placed_word in grid.placed_words:
+        cells = get_spot_cells(placed_word.word, placed_word.spot)
+        letters.update(zip(cells, placed_word.word))
+        cells_per_orientation[placed_word.spot.orientation].update(cells)
+    return letters, cells_per_orientation
+
+
+def count_crosses_if_allowed(
+    word: str, spot: Spot, letters: dict, cells_per_orientation: dict, allow_touching: bool
+) -> int | None:
+    """
+    Return the number of real crosses of the word at this (inbound) spot, or None if it can't go there.
+    If allow_touching is False, the word can't be side by side or end to end with another word.
+    """
+    cells = get_spot_cells(word, spot)
+    # step along the word (swapped, it is the step to the cells on its sides)
+    d_col, d_row = (1, 0) if spot.orientation == 0 else (0, 1)
+
+    if not allow_touching:
+        # the cells just before and just after the word must be empty
+        first, last = cells[0], cells[-1]
+        if (first[0] - d_col, first[1] - d_row) in letters or (last[0] + d_col, last[1] + d_row) in letters:
+            return None
+
+    nb_crosses = 0
+    for cell, letter in zip(cells, word):
+        col, row = cell
+        if cell in letters:
+            # must be the same letter, and not overlap a word of the same orientation
+            if letters[cell] != letter or cell in cells_per_orientation[spot.orientation]:
+                return None
+            nb_crosses += 1
+        elif not allow_touching and ((col + d_row, row + d_col) in letters or (col - d_row, row - d_col) in letters):
+            return None
+    return nb_crosses
+
+
+# --------------------------------------------------------------------------------------------------
 # METHOD 8 : force_cross no shuffle + prioritize the spot that least increase the final_grid_size
 # --------------------------------------------------------------------------------------------------
 def force_cross_grid_maker_check_final_grid_size_increase(
-    grid, available_words, current_best_grid, size_to_beat, size_heuristic
+    grid, available_words, current_best_grid, size_to_beat, size_heuristic, allow_touching=True
 ) -> Tuple[Grid, int]:
     # Create first grid to have a min born
     for id_word, word in enumerate(available_words):
         # print(f"Trying to place word n°{id_word} : {word}")
         row_spots, column_spots, all_spots = grid.available_spots
+        letters, cells_per_orientation = get_placed_letters(grid)
         valid_spots = []
         for spot in all_spots:
             isInbound = grid.check_if_spot_is_inbound(word, spot)
             if isInbound:
                 isValidForCrosses, isACross = grid.check_if_spot_is_valid_regarding_crosses(word, spot)
+                if isValidForCrosses and not allow_touching:
+                    nb_crosses = count_crosses_if_allowed(word, spot, letters, cells_per_orientation, allow_touching)
+                    isValidForCrosses = nb_crosses is not None
                 if isValidForCrosses:
                     size_increase_score = grid.get_size_increase_score(word, spot, size_heuristic)
                     valid_spots.append([spot, size_increase_score, False])
@@ -516,27 +570,64 @@ def force_cross_grid_maker_check_final_grid_size_increase(
 
 
 # --------------------------------------------------------------------------------------------------
-# METHOD 11 : most real crosses, then smallest size increase, and words never touch side by side
+# METHOD 10 : most crosses, without looking at the size
 # --------------------------------------------------------------------------------------------------
-def get_spot_cells(word: str, spot: Spot) -> list[Tuple[int, int]]:
-    if spot.orientation == 0:
-        return [(spot.column_id + i, spot.row_id) for i in range(len(word))]
-    return [(spot.column_id, spot.row_id + i) for i in range(len(word))]
+def spot_scoring_nb_crosses(grid, word, spot):
+    nb_crosses = 0
+    for w in grid.placed_words:
+        if w.spot.orientation != spot.orientation:
+            if spot.orientation == 0:
+                h_word, h_spot, v_word, v_spot = word, spot, w.word, w.spot
+            else:
+                h_word, h_spot, v_word, v_spot = w.word, w.spot, word, spot
+            # the words really meet only if each one reaches the line of the other
+            if (
+                v_spot.row_id <= h_spot.row_id < v_spot.row_id + len(v_word)
+                and h_spot.column_id <= v_spot.column_id < h_spot.column_id + len(h_word)
+            ):
+                nb_crosses += 1
+    return -nb_crosses
 
 
-def find_most_crosses_spot(grid, word: str) -> Spot | None:
+def grid_maker_best_cross(
+    grid, available_words, current_best_grid, size_to_beat, size_heuristic, allow_touching=True
+) -> Tuple[Grid, int]:
+    for word in available_words:
+        _, _, all_spots = grid.available_spots
+        letters, cells_per_orientation = get_placed_letters(grid)
+        best_score = math.inf
+        best_spot = None
+        for spot in all_spots:
+            if not grid.check_valid_spot(word, spot):
+                continue
+            if (
+                not allow_touching
+                and count_crosses_if_allowed(word, spot, letters, cells_per_orientation, allow_touching) is None
+            ):
+                continue
+            score = spot_scoring_nb_crosses(grid, word, spot)
+            if score < best_score:
+                best_score = score
+                best_spot = spot
+        if best_spot is None:
+            return None, math.inf
+        grid.place_word(word, best_spot)
+    size, _ = check_size_heuristic(grid, size_to_beat, size_heuristic)
+    return set_size_to_beat(size, grid, current_best_grid, size_to_beat)
+
+
+# --------------------------------------------------------------------------------------------------
+# METHOD 11 : most real crosses, then smallest size increase
+# --------------------------------------------------------------------------------------------------
+def find_most_crosses_spot(grid, word: str, allow_touching=False) -> Tuple[Spot | None, int]:
     """
-    Return the spot with the most real crosses. Ties are broken by the smallest increase of the
-    longest side of the used area, then of its number of cells. Return None if the word fits nowhere.
+    Return the spot with the most real crosses, and its number of crosses. Ties are broken by the
+    smallest increase of the longest side of the used area, then of its number of cells.
+    Return (None, 0) if the word fits nowhere.
 
-    All the spots are checked (not grid.available_spots) : the rules below already reject the used ones.
+    All the spots are checked (not grid.available_spots) : count_crosses_if_allowed rejects the used ones.
     """
-    letters = {}  # (column_id, row_id) -> letter
-    cells_per_orientation = {0: set(), 1: set()}
-    for placed_word in grid.placed_words:
-        cells = get_spot_cells(placed_word.word, placed_word.spot)
-        letters.update(zip(cells, placed_word.word))
-        cells_per_orientation[placed_word.spot.orientation].update(cells)
+    letters, cells_per_orientation = get_placed_letters(grid)
 
     # used area before placing the word
     used_columns = []
@@ -548,63 +639,91 @@ def find_most_crosses_spot(grid, word: str) -> Spot | None:
     best_score = None
     best_spot = None
     for orientation in (0, 1):
-        # step along the word, and step to the cells on its sides
-        d_col, d_row = (1, 0) if orientation == 0 else (0, 1)
-        max_column_id = grid.nb_columns - (len(word) if orientation == 0 else 1)
-        max_row_id = grid.nb_rows - (len(word) if orientation == 1 else 1)
-        for column_id in range(max_column_id + 1):
-            for row_id in range(max_row_id + 1):
+        length_in_columns = len(word) if orientation == 0 else 1
+        length_in_rows = len(word) if orientation == 1 else 1
+        for column_id in range(grid.nb_columns - length_in_columns + 1):
+            for row_id in range(grid.nb_rows - length_in_rows + 1):
                 spot = Spot(column_id, row_id, orientation)
-                cells = get_spot_cells(word, spot)
-                first, last = cells[0], cells[-1]
-
-                # the cells just before and just after the word must be empty
-                if (first[0] - d_col, first[1] - d_row) in letters or (last[0] + d_col, last[1] + d_row) in letters:
+                nb_crosses = count_crosses_if_allowed(word, spot, letters, cells_per_orientation, allow_touching)
+                if nb_crosses is None:
                     continue
-
-                nb_crosses = 0
-                is_valid = True
-                for (col, row), letter in zip(cells, word):
-                    if (col, row) in letters:
-                        # must be the same letter, and not overlap a word of the same orientation
-                        if letters[(col, row)] != letter or (col, row) in cells_per_orientation[orientation]:
-                            is_valid = False
-                            break
-                        nb_crosses += 1
-                    elif (col + d_row, row + d_col) in letters or (col - d_row, row - d_col) in letters:
-                        # touches another word side by side
-                        is_valid = False
-                        break
-                if not is_valid:
-                    continue
-
-                nb_used_columns = max([last[0], *used_columns]) - min([first[0], *used_columns]) + 1
-                nb_used_rows = max([last[1], *used_rows]) - min([first[1], *used_rows]) + 1
+                last_column_id = column_id + length_in_columns - 1
+                last_row_id = row_id + length_in_rows - 1
+                nb_used_columns = max([last_column_id, *used_columns]) - min([column_id, *used_columns]) + 1
+                nb_used_rows = max([last_row_id, *used_rows]) - min([row_id, *used_rows]) + 1
                 # the size before is the same for every spot, so comparing sizes after = comparing increases
                 score = (-nb_crosses, max(nb_used_columns, nb_used_rows), nb_used_columns * nb_used_rows)
                 if best_score is None or score < best_score:
                     best_score = score
                     best_spot = spot
-    return best_spot
+    if best_spot is None:
+        return None, 0
+    return best_spot, -best_score[0]
 
 
-def grid_maker_most_crosses(grid, available_words, current_best_grid, size_to_beat, size_heuristic) -> Tuple[Grid, int]:
-    for word in available_words:
-        spot = find_most_crosses_spot(grid, word)
+def place_words_most_crosses(grid, words: list[str], allow_touching=False) -> bool:
+    """Place the words in the given order. Return False if one doesn't fit."""
+    for word in words:
+        spot, _ = find_most_crosses_spot(grid, word, allow_touching)
         if spot is None:
-            return None, math.inf
+            return False
         grid.place_word(word, spot)
+    return True
+
+
+def grid_maker_most_crosses(
+    grid, available_words, current_best_grid, size_to_beat, size_heuristic, allow_touching=False
+) -> Tuple[Grid, int]:
+    if not place_words_most_crosses(grid, available_words, allow_touching):
+        return None, math.inf
+    size, _ = check_size_heuristic(grid, size_to_beat, size_heuristic)
+    return set_size_to_beat(size, grid, current_best_grid, size_to_beat)
+
+
+# --------------------------------------------------------------------------------------------------
+# METHOD 12 : method 11 + longest words first + words that can't cross yet are retried after the others
+# --------------------------------------------------------------------------------------------------
+def place_words_crosses_first(grid, words: list[str], allow_touching=False) -> bool:
+    """Return False if a word doesn't fit."""
+    waiting_words = sorted(words, key=len, reverse=True)
+    while waiting_words:
+        # place all the words that can cross, set the others aside
+        set_aside = []
+        for word in waiting_words:
+            spot, nb_crosses = find_most_crosses_spot(grid, word, allow_touching)
+            if spot is None:
+                return False  # the grid only gets fuller, so it will not fit later either
+            if nb_crosses > 0:
+                grid.place_word(word, spot)
+            else:
+                set_aside.append(word)
+        if len(set_aside) == len(waiting_words):
+            # no word can cross : place the longest one alone, the others may cross it
+            word = set_aside.pop(0)
+            spot, _ = find_most_crosses_spot(grid, word, allow_touching)
+            grid.place_word(word, spot)
+        waiting_words = set_aside
+    return True
+
+
+def grid_maker_crosses_first(
+    grid, available_words, current_best_grid, size_to_beat, size_heuristic, allow_touching=False
+) -> Tuple[Grid, int]:
+    if not place_words_crosses_first(grid, available_words, allow_touching):
+        return None, math.inf
     size, _ = check_size_heuristic(grid, size_to_beat, size_heuristic)
     return set_size_to_beat(size, grid, current_best_grid, size_to_beat)
 
 
 GRID_MAKERS = {
     8: force_cross_grid_maker_check_final_grid_size_increase,
+    10: grid_maker_best_cross,
     11: grid_maker_most_crosses,
+    12: grid_maker_crosses_first,
 }
 
 
-def generate_crossword(words=None, size=None, size_heuristic="min_max_side", method=11):
+def generate_crossword(words=None, size=None, size_heuristic="min_max_side", method=12, allow_touching=False):
     grid_maker = GRID_MAKERS[method]
     if words is None:
         available_words = words_loading()
@@ -622,7 +741,7 @@ def generate_crossword(words=None, size=None, size_heuristic="min_max_side", met
         grid.set_available_spots(*grid.available_spots)
         start_time = time.time()
         current_best_grid, size_to_beat = grid_maker(
-            grid, available_words, current_best_grid, size_to_beat, size_heuristic
+            grid, available_words, current_best_grid, size_to_beat, size_heuristic, allow_touching
         )
         end_time = time.time()
         if current_best_grid is None:
