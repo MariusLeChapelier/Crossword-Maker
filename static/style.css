@@ -37,6 +37,34 @@ textarea {
   resize: vertical;
 }
 
+.random-controls {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+#random-btn[aria-pressed="false"] {
+  background: #6b7280;
+}
+
+#random-btn[aria-pressed="true"] {
+  background: #16a34a;
+}
+
+#total-words {
+  width: 14rem;
+  font-family: inherit;
+  font-size: 0.95rem;
+  padding: 0.5rem;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+}
+
+#total-words:disabled {
+  background: #e5e5e5;
+  cursor: not-allowed;
+}
+
 .controls {
   display: flex;
   gap: 0.5rem;

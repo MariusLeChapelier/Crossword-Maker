@@ -38,7 +38,7 @@ class CrosswordResultOut(BaseModel):
 
 class GenerateRequest(BaseModel):
     words: list[str]
-    # size: int = 15
+    size: int = 15
 
 
 # ---------- API routes ----------

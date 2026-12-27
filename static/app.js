@@ -2,10 +2,21 @@ const generateBtn = document.getElementById("generate-btn");
 const exportBtn = document.getElementById("export-btn");
 const clearBtn = document.getElementById("clear-btn");
 const wordsInput = document.getElementById("words");
+const randomBtn = document.getElementById("random-btn");
+const totalWordsInput = document.getElementById("total-words");
 const statusEl = document.getElementById("status");
 const gridContainer = document.getElementById("grid-container");
 
 let lastGrid = null; // keep the most recent grid around for CSV export
+
+let randomWordsOn = false;
+
+randomBtn.addEventListener("click", () => {
+  randomWordsOn = !randomWordsOn;
+  randomBtn.setAttribute("aria-pressed", String(randomWordsOn));
+  randomBtn.textContent = `Random words: ${randomWordsOn ? "on" : "off"}`;
+  totalWordsInput.disabled = !randomWordsOn;
+});
 
 generateBtn.addEventListener("click", async () => {
   const words = wordsInput.value
@@ -13,7 +24,19 @@ generateBtn.addEventListener("click", async () => {
     .map((w) => w.trim())
     .filter(Boolean);
 
-  if (words.length === 0) {
+  // With random words on, the server adds (total - words.length) random words.
+  let totalWords = words.length;
+  if (randomWordsOn) {
+    totalWords = Number(totalWordsInput.value);
+    if (!Number.isInteger(totalWords) || totalWords < 1 || totalWords > 100) {
+      statusEl.textContent = "Enter a total number of words between 1 and 100.";
+      return;
+    }
+    if (totalWords < words.length) {
+      statusEl.textContent = `You wrote ${words.length} words, so the total must be at least ${words.length}.`;
+      return;
+    }
+  } else if (words.length === 0) {
     statusEl.textContent = "Enter at least one word.";
     return;
   }
@@ -25,7 +48,7 @@ generateBtn.addEventListener("click", async () => {
     const response = await fetch("/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ words, size: 15 }),
+      body: JSON.stringify({ words, size: 15, total_words: randomWordsOn ? totalWords : null }),
     });
 
     if (!response.ok) {
@@ -34,9 +57,9 @@ generateBtn.addEventListener("click", async () => {
 
     const result = await response.json();
     const rowMajorGrid = transposeToRowMajor(result.grid);
-    lastGrid = rowMajorGrid.grid;
-    renderGrid(rowMajorGrid.grid, result.words);
-    statusEl.textContent = `Placed ${result.words.length} of ${words.length} word(s).`;
+    lastGrid = rowMajorGrid;
+    renderGrid(rowMajorGrid, result.words);
+    statusEl.textContent = `Placed ${result.words.length} of ${totalWords} word(s).`;
     exportBtn.disabled = false;
   } catch (err) {
     statusEl.textContent = `Error: ${err.message}`;
@@ -47,7 +70,7 @@ generateBtn.addEventListener("click", async () => {
 
 exportBtn.addEventListener("click", () => {
   if (!lastGrid) return;
-  const csv = lastGrid.map((row) => row.map((c) => c || "").join(",")).join("\n");
+  const csv = lastGrid.map((row) => row.map((c) => c.letter.trim()).join(",")).join("\n");
   const blob = new Blob([csv], { type: "text/csv" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -117,8 +140,9 @@ function renderGrid(grid, words) {
   grid.forEach((row, r) => {
     row.forEach((cell, c) => {
       const cellEl = document.createElement("div");
-      cellEl.className = cell.letter ? "cell filled" : "cell empty";
-      cellEl.textContent = cell.letter || "";
+      const letter = cell.letter.trim(); // the backend sends " " for empty cells
+      cellEl.className = letter ? "cell filled" : "cell empty";
+      cellEl.textContent = letter;
 
       const key = `${r},${c}`;
       if (horizontal.has(key)) cellEl.classList.add("horiz-word");

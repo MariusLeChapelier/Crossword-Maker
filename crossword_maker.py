@@ -14,6 +14,8 @@ import copy
 import itertools
 from unidecode import unidecode
 
+from crossword_maker_light import find_most_crosses_spot
+
 # nlp = spacy.load("fr_core_news_sm")
 # doc = nlp(sentences[0])
 # print(doc.text)
@@ -69,6 +71,7 @@ else:
 # METHOD = 7  # force cross grid maker without shuffling, only mixing h and v spots
 # METHOD = 8  # force cross grid maker no shuffle + check grid_size increase
 # METHOD = 9  # check best size heuristic for force_cross_grid_maker_check_final_grid_size_increase function
+# METHOD = 11  # most real crosses, then smallest size increase, words never touch (used by the webpage)
 METHOD = 10
 
 SIZE_HEURISTIC = "nb_crosses"  # min_max_side, nb_cells, nb_crosses
@@ -908,6 +911,7 @@ if METHOD == 9:
 
         # save grid as csv
         grid_save_path = "grid_result/"
+        Path(grid_save_path).mkdir(exist_ok=True)
         df = pd.DataFrame(best_grid_pre_heuristic[heuristic].grid)
         df = df.replace(" ", pd.NA).dropna(how="all").dropna(axis=1, how="all")
         df.to_csv(f"{grid_save_path}{heuristic}_res.csv", index=False, header=False)
@@ -953,11 +957,15 @@ def spot_scoring_nb_crosses(grid, word, spot):
     for w in grid.placed_words:
         if w.spot.orientation != spot.orientation:
             if spot.orientation == 0:
-                if spot.row_id in list(range(w.spot.row_id, w.spot.row_id + len(w.word))):
-                    nb_crosses += 1
-            elif spot.orientation == 1:
-                if spot.column_id in list(range(w.spot.column_id, w.spot.column_id + len(w.word))):
-                    nb_crosses += 1
+                h_word, h_spot, v_word, v_spot = word, spot, w.word, w.spot
+            else:
+                h_word, h_spot, v_word, v_spot = w.word, w.spot, word, spot
+            # the words really meet only if each one reaches the line of the other
+            if (
+                v_spot.row_id <= h_spot.row_id < v_spot.row_id + len(v_word)
+                and h_spot.column_id <= v_spot.column_id < h_spot.column_id + len(h_word)
+            ):
+                nb_crosses += 1
     return -nb_crosses
 
 
@@ -1013,6 +1021,45 @@ if METHOD == 10:
         available_words = WORDS
         start_time = time.time()
         grid_maker_best_cross(grid, available_words, spot_scoring_nb_crosses, spot_ranking_min_score)
+        end_time = time.time()
+        if CURRENT_BEST_GRID is None:
+            print(f"NO GRID WAS FOUND WITH THIS GRID SIZE {GRID_NB_COLUMNS} {GRID_NB_ROWS}")
+        else:
+            aGridWasFound = True
+            print(f"BEST GRID FOUND HAS SCORE = {SIZE_TO_BEAT}")
+            CURRENT_BEST_GRID.print_grid()
+            CURRENT_BEST_GRID.get_grid_stats()
+        print(f"COMPUTATION TIME : {end_time - start_time:.2f}s")
+        GRID_NB_COLUMNS += 1
+        GRID_NB_ROWS += 1
+
+
+# --------------------------------------------------------------------------------------------------
+# METHOD 11 : most real crosses, then smallest size increase, and words never touch side by side
+# --------------------------------------------------------------------------------------------------
+# find_most_crosses_spot is in crossword_maker_light.py, so that the webpage uses exactly the same code
+def grid_maker_most_crosses(grid, available_words):
+    for word in available_words:
+        spot = find_most_crosses_spot(grid, word)
+        if spot is None:
+            return None
+        grid.place_word(word, spot)
+    size, boolean = check_size_heuristic(grid)
+    set_size_to_beat(size, grid)
+
+
+# RUN METHOD 11
+if METHOD == 11:
+    aGridWasFound = False
+    while not aGridWasFound:
+        grid = Grid(GRID_NB_COLUMNS, GRID_NB_ROWS)
+        grid.set_available_spots = partial(set_available_spots_no_shuffle, grid)
+        # row_spots, column_spots, all_spots = grid.available_spots
+        # grid.set_available_spots(row_spots, column_spots, all_spots)
+        grid.set_available_spots(*grid.available_spots)
+        available_words = WORDS
+        start_time = time.time()
+        grid_maker_most_crosses(grid, available_words)
         end_time = time.time()
         if CURRENT_BEST_GRID is None:
             print(f"NO GRID WAS FOUND WITH THIS GRID SIZE {GRID_NB_COLUMNS} {GRID_NB_ROWS}")

@@ -29,6 +29,24 @@ def words_loading(file_path="Lexique383.tsv", nb_words=50) -> list[str]:
     return accentless_words[:nb_words]
 
 
+def pick_random_words(nb_words: int, excluded_words: list[str], file_path="Lexique383.tsv") -> list[str]:
+    """Pick nb_words distinct random words from the lexique, none of them in excluded_words."""
+    # keep_default_na=False : otherwise words like "null" are read as missing values
+    ortho = pd.read_csv(file_path, sep="\t", usecols=["ortho"], keep_default_na=False)["ortho"]
+    # letters only (no "ultra-secret", "c'est"...) and at least 2 of them
+    ortho = ortho[ortho.str.isalpha() & (ortho.str.len() >= 2)]
+    seen = {unidecode(word).upper() for word in excluded_words}
+    picked = []
+    for word in ortho.sample(frac=1):
+        if len(picked) >= nb_words:
+            break
+        word = unidecode(word).upper()
+        if word not in seen:
+            seen.add(word)
+            picked.append(word)
+    return picked
+
+
 # GET GRID PARAMETERS
 def get_grid_parameters(words: list[str]) -> Tuple[int, int]:
     max_word_size = max([len(word) for word in words])
@@ -497,8 +515,102 @@ def force_cross_grid_maker_check_final_grid_size_increase(
     return set_size_to_beat(size, grid, current_best_grid, size_to_beat)
 
 
-def generate_crossword(words=None, size=None, size_heuristic="min_max_side"):
-    available_words = words_loading()
+# --------------------------------------------------------------------------------------------------
+# METHOD 11 : most real crosses, then smallest size increase, and words never touch side by side
+# --------------------------------------------------------------------------------------------------
+def get_spot_cells(word: str, spot: Spot) -> list[Tuple[int, int]]:
+    if spot.orientation == 0:
+        return [(spot.column_id + i, spot.row_id) for i in range(len(word))]
+    return [(spot.column_id, spot.row_id + i) for i in range(len(word))]
+
+
+def find_most_crosses_spot(grid, word: str) -> Spot | None:
+    """
+    Return the spot with the most real crosses. Ties are broken by the smallest increase of the
+    longest side of the used area, then of its number of cells. Return None if the word fits nowhere.
+
+    All the spots are checked (not grid.available_spots) : the rules below already reject the used ones.
+    """
+    letters = {}  # (column_id, row_id) -> letter
+    cells_per_orientation = {0: set(), 1: set()}
+    for placed_word in grid.placed_words:
+        cells = get_spot_cells(placed_word.word, placed_word.spot)
+        letters.update(zip(cells, placed_word.word))
+        cells_per_orientation[placed_word.spot.orientation].update(cells)
+
+    # used area before placing the word
+    used_columns = []
+    used_rows = []
+    if letters:
+        used_columns = [min(col for col, _ in letters), max(col for col, _ in letters)]
+        used_rows = [min(row for _, row in letters), max(row for _, row in letters)]
+
+    best_score = None
+    best_spot = None
+    for orientation in (0, 1):
+        # step along the word, and step to the cells on its sides
+        d_col, d_row = (1, 0) if orientation == 0 else (0, 1)
+        max_column_id = grid.nb_columns - (len(word) if orientation == 0 else 1)
+        max_row_id = grid.nb_rows - (len(word) if orientation == 1 else 1)
+        for column_id in range(max_column_id + 1):
+            for row_id in range(max_row_id + 1):
+                spot = Spot(column_id, row_id, orientation)
+                cells = get_spot_cells(word, spot)
+                first, last = cells[0], cells[-1]
+
+                # the cells just before and just after the word must be empty
+                if (first[0] - d_col, first[1] - d_row) in letters or (last[0] + d_col, last[1] + d_row) in letters:
+                    continue
+
+                nb_crosses = 0
+                is_valid = True
+                for (col, row), letter in zip(cells, word):
+                    if (col, row) in letters:
+                        # must be the same letter, and not overlap a word of the same orientation
+                        if letters[(col, row)] != letter or (col, row) in cells_per_orientation[orientation]:
+                            is_valid = False
+                            break
+                        nb_crosses += 1
+                    elif (col + d_row, row + d_col) in letters or (col - d_row, row - d_col) in letters:
+                        # touches another word side by side
+                        is_valid = False
+                        break
+                if not is_valid:
+                    continue
+
+                nb_used_columns = max([last[0], *used_columns]) - min([first[0], *used_columns]) + 1
+                nb_used_rows = max([last[1], *used_rows]) - min([first[1], *used_rows]) + 1
+                # the size before is the same for every spot, so comparing sizes after = comparing increases
+                score = (-nb_crosses, max(nb_used_columns, nb_used_rows), nb_used_columns * nb_used_rows)
+                if best_score is None or score < best_score:
+                    best_score = score
+                    best_spot = spot
+    return best_spot
+
+
+def grid_maker_most_crosses(grid, available_words, current_best_grid, size_to_beat, size_heuristic) -> Tuple[Grid, int]:
+    for word in available_words:
+        spot = find_most_crosses_spot(grid, word)
+        if spot is None:
+            return None, math.inf
+        grid.place_word(word, spot)
+    size, _ = check_size_heuristic(grid, size_to_beat, size_heuristic)
+    return set_size_to_beat(size, grid, current_best_grid, size_to_beat)
+
+
+GRID_MAKERS = {
+    8: force_cross_grid_maker_check_final_grid_size_increase,
+    11: grid_maker_most_crosses,
+}
+
+
+def generate_crossword(words=None, size=None, size_heuristic="min_max_side", method=11):
+    grid_maker = GRID_MAKERS[method]
+    if words is None:
+        available_words = words_loading()
+    else:
+        # same case and no accents, so that identical letters can cross
+        available_words = [unidecode(word).upper() for word in words]
     grid_nb_col, grid_nb_rows = get_grid_parameters(available_words)
     current_best_grid = None
     size_to_beat = math.inf
@@ -509,7 +621,7 @@ def generate_crossword(words=None, size=None, size_heuristic="min_max_side"):
         grid.set_available_spots = partial(set_available_spots_no_shuffle, grid)
         grid.set_available_spots(*grid.available_spots)
         start_time = time.time()
-        current_best_grid, size_to_beat = force_cross_grid_maker_check_final_grid_size_increase(
+        current_best_grid, size_to_beat = grid_maker(
             grid, available_words, current_best_grid, size_to_beat, size_heuristic
         )
         end_time = time.time()
@@ -529,6 +641,7 @@ def generate_crossword(words=None, size=None, size_heuristic="min_max_side"):
 
     # save grid as csv
     grid_save_path = "grid_result/"
+    Path(grid_save_path).mkdir(exist_ok=True)
     df = pd.DataFrame(grid.grid)
     df = df.replace(" ", pd.NA).dropna(how="all").dropna(axis=1, how="all")
     df.to_csv(f"{grid_save_path}{size_heuristic}_res.csv", index=False, header=False)

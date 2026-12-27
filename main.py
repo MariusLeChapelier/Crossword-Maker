@@ -7,7 +7,7 @@ from enum import Enum
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import crossword_maker_light
 
@@ -23,6 +23,8 @@ class CrosswordResultOut(BaseModel):
 class GenerateRequest(BaseModel):
     words: list[str]
     size: int = 15
+    # if set, random words are added until there are total_words words
+    total_words: int | None = Field(default=None, ge=1, le=100)
 
 
 # ---------- API routes ----------
@@ -30,10 +32,22 @@ class GenerateRequest(BaseModel):
 
 @app.post("/generate", response_model=CrosswordResultOut)
 def generate(req: GenerateRequest) -> CrosswordResultOut:
-    result = crossword_maker_light.generate_crossword(req.words, size=req.size)
+    words = req.words
+    if req.total_words is not None and req.total_words > len(words):
+        words = words + crossword_maker_light.pick_random_words(req.total_words - len(words), words)
+    result = crossword_maker_light.generate_crossword(words, size=req.size)
     return CrosswordResultOut(grid=result.grid, words=result.placed_words)
 
 
 # ---------- Static frontend ----------
+class NoCacheStaticFiles(StaticFiles):
+    """Make browsers check for a newer version of each file on every load."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 # Mounted last so it doesn't shadow the API routes above.
-app.mount("/", StaticFiles(directory="static", html=True), name="static")
+app.mount("/", NoCacheStaticFiles(directory="static", html=True), name="static")
