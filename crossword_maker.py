@@ -14,7 +14,7 @@ import copy
 import itertools
 from unidecode import unidecode
 
-from crossword_maker_light import place_words_crosses_first, place_words_most_crosses
+from crossword_maker_light import LETTER_WEIGHT, make_best_growing_grid, make_improved_growing_grid, place_words_crosses_first, place_words_most_crosses
 
 # nlp = spacy.load("fr_core_news_sm")
 # doc = nlp(sentences[0])
@@ -73,9 +73,13 @@ else:
 # METHOD = 9  # check best size heuristic for force_cross_grid_maker_check_final_grid_size_increase function
 # METHOD = 11  # most real crosses, then smallest size increase
 # METHOD = 12  # method 11 + longest words first + words that can't cross yet are retried after the others
+# METHOD = 13  # no fixed grid size, the grid grows around the words, best of several tries
+# METHOD = 14  # method 13 + remove a few words and place them again, until the score stops improving
+# METHOD = 15  # method 14 + bonus for the spots that keep useful letters free
+# METHOD = 16  # method 13 + bonus for the spots that keep useful letters free
 METHOD = 10
 
-# Can words be side by side or end to end ? (only used by methods 11 and 12, the others always allow it)
+# Can words be side by side or end to end ? (only used by methods 11 to 16, the others always allow it)
 ALLOW_TOUCHING = False
 
 SIZE_HEURISTIC = "nb_crosses"  # min_max_side, nb_cells, nb_crosses
@@ -1107,3 +1111,59 @@ if METHOD == 12:
         print(f"COMPUTATION TIME : {end_time - start_time:.2f}s")
         GRID_NB_COLUMNS += 1
         GRID_NB_ROWS += 1
+
+
+# --------------------------------------------------------------------------------------------------
+# METHOD 13 : no fixed grid size, the grid grows in any direction, and the best of several grids is kept
+# --------------------------------------------------------------------------------------------------
+# the settings (GROWING_GRID_...) and the code are in crossword_maker_light.py
+# RUN METHOD 13
+if METHOD == 13:
+    start_time = time.time()
+    CURRENT_BEST_GRID = make_best_growing_grid(WORDS, ALLOW_TOUCHING)
+    end_time = time.time()
+    CURRENT_BEST_GRID.print_grid()
+    CURRENT_BEST_GRID.get_grid_stats()
+    print(f"COMPUTATION TIME : {end_time - start_time:.2f}s")
+
+
+# --------------------------------------------------------------------------------------------------
+# METHOD 14 : improve the best grids of method 13, by removing a few words and placing them again
+# --------------------------------------------------------------------------------------------------
+# the settings (IMPROVE_...) and the code are in crossword_maker_light.py
+# RUN METHOD 14
+if METHOD == 14:
+    start_time = time.time()
+    CURRENT_BEST_GRID = make_improved_growing_grid(WORDS, ALLOW_TOUCHING)
+    end_time = time.time()
+    CURRENT_BEST_GRID.print_grid()
+    CURRENT_BEST_GRID.get_grid_stats()
+    print(f"COMPUTATION TIME : {end_time - start_time:.2f}s")
+
+
+# --------------------------------------------------------------------------------------------------
+# METHOD 15 : method 14 + bonus for the spots that keep useful letters free
+# --------------------------------------------------------------------------------------------------
+# the settings (LETTER_...) and the code are in crossword_maker_light.py
+# RUN METHOD 15
+if METHOD == 15:
+    start_time = time.time()
+    CURRENT_BEST_GRID = make_improved_growing_grid(WORDS, ALLOW_TOUCHING, letter_weight=LETTER_WEIGHT)
+    end_time = time.time()
+    CURRENT_BEST_GRID.print_grid()
+    CURRENT_BEST_GRID.get_grid_stats()
+    print(f"COMPUTATION TIME : {end_time - start_time:.2f}s")
+
+
+# --------------------------------------------------------------------------------------------------
+# METHOD 16 : method 13 + bonus for the spots that keep useful letters free
+# --------------------------------------------------------------------------------------------------
+# the settings (LETTER_...) and the code are in crossword_maker_light.py
+# RUN METHOD 16
+if METHOD == 16:
+    start_time = time.time()
+    CURRENT_BEST_GRID = make_best_growing_grid(WORDS, ALLOW_TOUCHING, letter_weight=LETTER_WEIGHT)
+    end_time = time.time()
+    CURRENT_BEST_GRID.print_grid()
+    CURRENT_BEST_GRID.get_grid_stats()
+    print(f"COMPUTATION TIME : {end_time - start_time:.2f}s")

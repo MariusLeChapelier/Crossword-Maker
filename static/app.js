@@ -4,6 +4,7 @@ const clearBtn = document.getElementById("clear-btn");
 const wordsInput = document.getElementById("words");
 const randomBtn = document.getElementById("random-btn");
 const methodSelect = document.getElementById("method");
+const maxTimeInput = document.getElementById("max-time");
 const separateBtn = document.getElementById("separate-btn");
 const totalWordsInput = document.getElementById("total-words");
 const statusEl = document.getElementById("status");
@@ -11,8 +12,17 @@ const gridContainer = document.getElementById("grid-container");
 
 let lastGrid = null; // keep the most recent grid around for CSV export
 
-let randomWordsOn = false;
+let randomWordsOn = true;
 let keepWordsApart = true;
+
+// Only these methods improve their grids until a time limit.
+function methodUsesMaxTime() {
+  return ["14", "15"].includes(methodSelect.value);
+}
+
+methodSelect.addEventListener("change", () => {
+  maxTimeInput.disabled = !methodUsesMaxTime();
+});
 
 separateBtn.addEventListener("click", () => {
   keepWordsApart = !keepWordsApart;
@@ -50,6 +60,12 @@ generateBtn.addEventListener("click", async () => {
     return;
   }
 
+  const maxTime = Number(maxTimeInput.value);
+  if (methodUsesMaxTime() && !(maxTime >= 1 && maxTime <= 300)) {
+    statusEl.textContent = "Enter a max time between 1 and 300 seconds.";
+    return;
+  }
+
   statusEl.textContent = "Generating…";
   generateBtn.disabled = true;
 
@@ -63,6 +79,7 @@ generateBtn.addEventListener("click", async () => {
         total_words: randomWordsOn ? totalWords : null,
         method: Number(methodSelect.value),
         allow_touching: !keepWordsApart,
+        ...(methodUsesMaxTime() ? { time_limit: maxTime } : {}),
       }),
     });
 

@@ -26,10 +26,12 @@ class GenerateRequest(BaseModel):
     size: int = 15
     # if set, random words are added until there are total_words words
     total_words: int | None = Field(default=None, ge=1, le=100)
-    # placement method, see GRID_MAKERS in crossword_maker_light.py
-    method: Literal[8, 10, 11, 12] = 12
+    # placement method, see generate_crossword in crossword_maker_light.py
+    method: Literal[8, 10, 11, 12, 13, 14, 15, 16] = 15
     # can words be side by side or end to end ?
     allow_touching: bool = False
+    # maximum time in seconds, only used by methods 14 and 15
+    time_limit: float = Field(default=crossword_maker_light.IMPROVE_TIME_LIMIT, ge=1, le=300)
 
 
 # ---------- API routes ----------
@@ -41,7 +43,7 @@ def generate(req: GenerateRequest) -> CrosswordResultOut:
     if req.total_words is not None and req.total_words > len(words):
         words = words + crossword_maker_light.pick_random_words(req.total_words - len(words), words)
     result = crossword_maker_light.generate_crossword(
-        words, size=req.size, method=req.method, allow_touching=req.allow_touching
+        words, size=req.size, method=req.method, allow_touching=req.allow_touching, time_limit=req.time_limit
     )
     return CrosswordResultOut(grid=result.grid, words=result.placed_words)
 

@@ -63,6 +63,19 @@ textarea {
 
 #total-words {
   width: 14rem;
+}
+
+#max-time {
+  width: 5rem;
+}
+
+.inline-label {
+  align-self: center;
+  margin-bottom: 0;
+}
+
+#total-words,
+#max-time {
   font-family: inherit;
   font-size: 0.95rem;
   padding: 0.5rem;
@@ -70,7 +83,8 @@ textarea {
   border-radius: 6px;
 }
 
-#total-words:disabled {
+#total-words:disabled,
+#max-time:disabled {
   background: #e5e5e5;
   cursor: not-allowed;
 }

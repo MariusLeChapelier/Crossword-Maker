@@ -1,4 +1,5 @@
 from abc import ABC
+from collections import Counter
 from dataclasses import dataclass
 from functools import partial
 import math
@@ -11,10 +12,39 @@ import copy
 import itertools
 from unidecode import unidecode
 
-
 # ---------------------------------------------------------------
 # PARAMETERS
 # ---------------------------------------------------------------
+# METHOD 13
+# score = nb crosses - weight * longest side : a higher weight gives smaller grids with fewer crosses
+GROWING_GRID_SIZE_WEIGHT = 0.15
+# number of grids to build before keeping the best one (more = better but slower)
+GROWING_GRID_NB_TRIES = 100
+# maximum random bonus added to the score of a spot, so that the tries give different grids
+GROWING_GRID_RANDOMNESS = 0.4
+
+# METHOD 14
+# number of grids built with method 13, and how many of the best ones are improved
+IMPROVE_NB_FIRST_GRIDS = 30
+IMPROVE_NB_STARTS = 3
+# number of words removed and placed again at each round (the maximum increases when the score is stuck)
+IMPROVE_MIN_REMOVED = 3
+IMPROVE_MAX_REMOVED = 10
+IMPROVE_RANDOMNESS = 0.4
+# a grid is still accepted if its score is lower than the best one by this value or less
+IMPROVE_TOLERANCE = 1.0
+# stop when the best score has not improved for this number of rounds (x number of words)...
+IMPROVE_STALE_ROUNDS_PER_WORD = 10
+# ... or after this time, in seconds
+IMPROVE_TIME_LIMIT = 10
+
+# METHODS 15 AND 16
+# maximum bonus (or penalty) of a spot for the letters that it keeps free (or uses and blocks)
+LETTER_WEIGHT = 0.25
+# number of free letters (as common as the most common one) needed to have the maximum bonus
+LETTER_VALUE_FOR_MAX_BONUS = 10
+
+
 ## WORDS LOADING
 def words_loading(file_path="Lexique383.tsv", nb_words=50) -> list[str]:
     lexique = pd.read_csv(file_path, sep="\t")
@@ -488,34 +518,46 @@ def get_placed_letters(grid) -> Tuple[dict, dict]:
     return letters, cells_per_orientation
 
 
-def count_crosses_if_allowed(
-    word: str, spot: Spot, letters: dict, cells_per_orientation: dict, allow_touching: bool
+def count_crosses_at(
+    word: str, column_id: int, row_id: int, orientation: int, letters: dict, cells_per_orientation: dict, allow_touching
 ) -> int | None:
     """
     Return the number of real crosses of the word at this (inbound) spot, or None if it can't go there.
     If allow_touching is False, the word can't be side by side or end to end with another word.
     """
-    cells = get_spot_cells(word, spot)
     # step along the word (swapped, it is the step to the cells on its sides)
-    d_col, d_row = (1, 0) if spot.orientation == 0 else (0, 1)
+    d_col, d_row = (1, 0) if orientation == 0 else (0, 1)
 
     if not allow_touching:
         # the cells just before and just after the word must be empty
-        first, last = cells[0], cells[-1]
-        if (first[0] - d_col, first[1] - d_row) in letters or (last[0] + d_col, last[1] + d_row) in letters:
+        if (column_id - d_col, row_id - d_row) in letters:
+            return None
+        if (column_id + d_col * len(word), row_id + d_row * len(word)) in letters:
             return None
 
+    same_orientation_cells = cells_per_orientation[orientation]
     nb_crosses = 0
-    for cell, letter in zip(cells, word):
-        col, row = cell
-        if cell in letters:
+    col, row = column_id, row_id
+    for letter in word:
+        placed_letter = letters.get((col, row))
+        if placed_letter is not None:
             # must be the same letter, and not overlap a word of the same orientation
-            if letters[cell] != letter or cell in cells_per_orientation[spot.orientation]:
+            if placed_letter != letter or (col, row) in same_orientation_cells:
                 return None
             nb_crosses += 1
         elif not allow_touching and ((col + d_row, row + d_col) in letters or (col - d_row, row - d_col) in letters):
             return None
+        col += d_col
+        row += d_row
     return nb_crosses
+
+
+def count_crosses_if_allowed(
+    word: str, spot: Spot, letters: dict, cells_per_orientation: dict, allow_touching: bool
+) -> int | None:
+    return count_crosses_at(
+        word, spot.column_id, spot.row_id, spot.orientation, letters, cells_per_orientation, allow_touching
+    )
 
 
 # --------------------------------------------------------------------------------------------------
@@ -581,10 +623,9 @@ def spot_scoring_nb_crosses(grid, word, spot):
             else:
                 h_word, h_spot, v_word, v_spot = w.word, w.spot, word, spot
             # the words really meet only if each one reaches the line of the other
-            if (
-                v_spot.row_id <= h_spot.row_id < v_spot.row_id + len(v_word)
-                and h_spot.column_id <= v_spot.column_id < h_spot.column_id + len(h_word)
-            ):
+            if v_spot.row_id <= h_spot.row_id < v_spot.row_id + len(
+                v_word
+            ) and h_spot.column_id <= v_spot.column_id < h_spot.column_id + len(h_word):
                 nb_crosses += 1
     return -nb_crosses
 
@@ -715,6 +756,464 @@ def grid_maker_crosses_first(
     return set_size_to_beat(size, grid, current_best_grid, size_to_beat)
 
 
+# --------------------------------------------------------------------------------------------------
+# METHOD 13 : no fixed grid size, the grid grows in any direction around the placed words.
+#             Build several grids and keep the one with the best score :
+#             score = nb crosses - size_weight * longest side of the grid
+# --------------------------------------------------------------------------------------------------
+class GrowingGrid:
+    """
+    Words placed on an unlimited plane (positions can be negative), with the list of the possible
+    crossing spots of the remaining words kept up to date after each placed word.
+    """
+
+    def __init__(self, words: list[str], allow_touching: bool, size_weight: float, letter_weight: float = 0):
+        self.words = words
+        self.allow_touching = allow_touching
+        self.size_weight = size_weight
+        # methods 15 and 16 : bonus for the spots that keep useful letters free (0 = no bonus)
+        self.letter_weight = letter_weight
+        self.useful_letters = Counter("".join(words)) if letter_weight else Counter()
+        self.only_remaining_letters = True  # forget the letters of the words once they are placed
+        self.letter_changes = {}  # (id_word, spot_key) -> result of get_letter_changes
+        self.spot_keys = {}  # id_word of the placed words -> (column_id, row_id, orientation)
+        self.nb_crosses = 0
+        self.letters = {}  # (column_id, row_id) -> letter
+        self.cells_per_orientation = {0: set(), 1: set()}
+        self.box = None  # min column, min row, max column, max row
+        # possible crossing spots of each remaining word : (column_id, row_id, orientation) -> nb crosses
+        # (words are identified by their position in the list, as a word can be there twice)
+        self.crossing_spots = {id_word: {} for id_word in range(len(words))}
+        self.letter_positions = {}  # letter -> [(id_word, position of the letter in the word)]
+        for id_word, word in enumerate(words):
+            for position, letter in enumerate(word):
+                self.letter_positions.setdefault(letter, []).append((id_word, position))
+
+    def get_box_with(self, word: str, column_id: int, row_id: int, orientation: int) -> Tuple[int, int, int, int]:
+        last_column_id = column_id + (len(word) - 1 if orientation == 0 else 0)
+        last_row_id = row_id + (len(word) - 1 if orientation == 1 else 0)
+        if self.box is None:
+            return column_id, row_id, last_column_id, last_row_id
+        min_col, min_row, max_col, max_row = self.box
+        return min(min_col, column_id), min(min_row, row_id), max(max_col, last_column_id), max(max_row, last_row_id)
+
+    def get_sides(self, box=None) -> Tuple[int, int]:
+        min_col, min_row, max_col, max_row = box or self.box
+        return max_col - min_col + 1, max_row - min_row + 1
+
+    def get_score(self) -> float:
+        return self.nb_crosses - self.size_weight * max(self.get_sides())
+
+    def count_crosses(self, id_word: int, spot_key: Tuple[int, int, int]) -> int | None:
+        return count_crosses_at(
+            self.words[id_word], *spot_key, self.letters, self.cells_per_orientation, self.allow_touching
+        )
+
+    def place(self, id_word: int, spot_key: Tuple[int, int, int]) -> None:
+        word = self.words[id_word]
+        column_id, row_id, orientation = spot_key
+        self.nb_crosses += self.count_crosses(id_word, spot_key)
+        self.box = self.get_box_with(word, *spot_key)
+        self.spot_keys[id_word] = spot_key
+        cells = get_spot_cells(word, Spot(*spot_key))
+        new_cells = [(cell, letter) for cell, letter in zip(cells, word) if cell not in self.letters]
+        self.letters.update(new_cells)
+        self.cells_per_orientation[orientation].update(cells)
+        del self.crossing_spots[id_word]
+        if self.letter_weight:
+            self.forget_letter_changes(cells)
+            if self.only_remaining_letters:
+                self.useful_letters.subtract(word)
+
+        # update the known spots that are on the new word or next to it
+        min_col, min_row = column_id - 1, row_id - 1
+        max_col, max_row = cells[-1][0] + 1, cells[-1][1] + 1
+        for other_id, spots in self.crossing_spots.items():
+            last = len(self.words[other_id]) - 1
+            for key in list(spots):
+                col, row, other_orientation = key
+                last_col, last_row = (col + last, row) if other_orientation == 0 else (col, row + last)
+                if col > max_col or last_col < min_col or row > max_row or last_row < min_row:
+                    continue
+                nb_crosses = self.count_crosses(other_id, key)
+                if nb_crosses is None:
+                    del spots[key]
+                else:
+                    spots[key] = nb_crosses
+
+        self.add_spots_crossing(new_cells, orientation)
+
+    def add_spots_crossing(self, cells_and_letters: list, orientation: int) -> None:
+        """Add the possible spots of the remaining words that cross these letters, used by a word of this orientation."""
+        for (col, row), letter in cells_and_letters:
+            for other_id, position in self.letter_positions.get(letter, ()):
+                if other_id not in self.crossing_spots:
+                    continue
+                key = (col, row - position, 1) if orientation == 0 else (col - position, row, 0)
+                if key not in self.crossing_spots[other_id]:
+                    nb_crosses = self.count_crosses(other_id, key)
+                    if nb_crosses is not None:
+                        self.crossing_spots[other_id][key] = nb_crosses
+
+    def find_best_crossing(self, randomness: float) -> Tuple[int, Tuple[int, int, int]] | None:
+        """Best word and spot among all the remaining words, or None if none of them can cross."""
+        if self.letter_weight:
+            return self.find_best_crossing_with_letters(randomness)
+        longest_side = max(self.get_sides())
+        best_score = None
+        best = None
+        for id_word, spots in self.crossing_spots.items():
+            word = self.words[id_word]
+            for key, nb_crosses in spots.items():
+                nb_columns, nb_rows = self.get_sides(self.get_box_with(word, *key))
+                score = nb_crosses - self.size_weight * (max(nb_columns, nb_rows) - longest_side)
+                # same score : smallest area
+                score = (score + randomness * random.random(), -nb_columns * nb_rows)
+                if best_score is None or score > best_score:
+                    best_score = score
+                    best = id_word, key
+        return best
+
+    def find_best_crossing_with_letters(self, randomness: float) -> Tuple[int, Tuple[int, int, int]] | None:
+        """Same as find_best_crossing, with the bonus for the letters kept free."""
+        longest_side = max(self.get_sides())
+        scored_spots = []
+        for id_word, spots in self.crossing_spots.items():
+            word = self.words[id_word]
+            for key, nb_crosses in spots.items():
+                nb_columns, nb_rows = self.get_sides(self.get_box_with(word, *key))
+                score = nb_crosses - self.size_weight * (max(nb_columns, nb_rows) - longest_side)
+                scored_spots.append((score, -nb_columns * nb_rows, id_word, key))
+        if not scored_spots:
+            return None
+
+        # the bonus is slow to calculate : skip the spots that can't win, even with the maximum bonus
+        min_score = max(scored_spot[0] for scored_spot in scored_spots) - randomness - 2 * self.letter_weight
+        highest_count = max(1, max(self.useful_letters.values()))
+        best_score = None
+        best = None
+        for score, negative_area, id_word, key in scored_spots:
+            if score < min_score:
+                continue
+            changes = self.letter_changes.get((id_word, key))
+            if changes is None:
+                changes = self.letter_changes[(id_word, key)] = self.get_letter_changes(id_word, key)
+            value = 0
+            for letter, change in changes:
+                value += self.useful_letters[letter] * change
+            value /= highest_count
+            # the bonus is always between -letter_weight and +letter_weight
+            bonus = self.letter_weight * max(-1, min(1, value / LETTER_VALUE_FOR_MAX_BONUS))
+            score = (score + bonus + randomness * random.random(), negative_area)
+            if best_score is None or score > best_score:
+                best_score = score
+                best = id_word, key
+        return best
+
+    def is_side_open(self, col: int, row: int, orientation: int, side: int, new_cells=()) -> bool:
+        """
+        Can a word cross the letter in (col, row), used by a word of this orientation, and continue on this
+        side (-1 or 1) without touching another word ?
+        """
+        a_col, a_row = (1, 0) if orientation == 0 else (0, 1)
+        side_col, side_row = col + side * a_row, row + side * a_col
+        for cell in (
+            (side_col, side_row),
+            (side_col - a_col, side_row - a_row),
+            (side_col + a_col, side_row + a_row),
+        ):
+            if cell in self.letters or cell in new_cells:
+                return False
+        return True
+
+    def get_letter_changes(self, id_word: int, spot_key: Tuple[int, int, int]) -> list[Tuple[str, float]]:
+        """
+        Letters that can be crossed later that would be added (> 0) or lost (< 0) with the word at this spot.
+        A letter counts for 0.5 for each of its 2 sides where a crossing word can continue.
+        """
+        word = self.words[id_word]
+        orientation = spot_key[2]
+        cells = get_spot_cells(word, Spot(*spot_key))
+        if self.allow_touching:
+            return [(letter, -1 if cell in self.letters else 1) for cell, letter in zip(cells, word)]
+
+        changes = []
+        for (col, row), letter in zip(cells, word):
+            # new letter, or letter of another word that can't be crossed anymore after this cross
+            is_crossed = (col, row) in self.letters
+            letter_orientation = 1 - orientation if is_crossed else orientation
+            nb_open_sides = sum(self.is_side_open(col, row, letter_orientation, side) for side in (-1, 1))
+            if nb_open_sides:
+                changes.append((letter, (-0.5 if is_crossed else 0.5) * nb_open_sides))
+
+        # letters of the other words, next to the new word, that it would block
+        new_cells = set(cells)
+        d_col, d_row = (1, 0) if orientation == 0 else (0, 1)
+        for i in range(-1, len(word) + 1):
+            for shift in (-1, 1):
+                col = spot_key[0] + i * d_col + shift * d_row
+                row = spot_key[1] + i * d_row + shift * d_col
+                if (col, row) not in self.letters:
+                    continue
+                is_horizontal = (col, row) in self.cells_per_orientation[0]
+                if is_horizontal and (col, row) in self.cells_per_orientation[1]:
+                    continue  # already crossed
+                for side in (-1, 1):
+                    letter_orientation = 0 if is_horizontal else 1
+                    if self.is_side_open(col, row, letter_orientation, side) and not self.is_side_open(
+                        col, row, letter_orientation, side, new_cells
+                    ):
+                        changes.append((self.letters[(col, row)], -0.5))
+        return changes
+
+    def forget_letter_changes(self, placed_cells: list[Tuple[int, int]]) -> None:
+        """Forget the results that may have changed : spots at 3 cells or less from the placed word."""
+        min_col, min_row = placed_cells[0][0] - 3, placed_cells[0][1] - 3
+        max_col, max_row = placed_cells[-1][0] + 3, placed_cells[-1][1] + 3
+        for id_word, key in list(self.letter_changes):
+            col, row, orientation = key
+            last = len(self.words[id_word]) - 1
+            last_col, last_row = (col + last, row) if orientation == 0 else (col, row + last)
+            if id_word not in self.crossing_spots or not (
+                col > max_col or last_col < min_col or row > max_row or last_row < min_row
+            ):
+                del self.letter_changes[(id_word, key)]
+
+    def find_isolated_spot(self, id_word: int) -> Tuple[int, int, int]:
+        """Spot without any cross that increases the size the least. There is always one, outside of the box."""
+        word = self.words[id_word]
+        min_col, min_row, max_col, max_row = self.box
+        best_size = None
+        best_key = None
+        for orientation in (0, 1):
+            length_in_columns = len(word) if orientation == 0 else 1
+            length_in_rows = len(word) if orientation == 1 else 1
+            for column_id in range(min_col - length_in_columns - 1, max_col + 3):
+                for row_id in range(min_row - length_in_rows - 1, max_row + 3):
+                    key = (column_id, row_id, orientation)
+                    nb_columns, nb_rows = self.get_sides(self.get_box_with(word, *key))
+                    size = (max(nb_columns, nb_rows), nb_columns * nb_rows)
+                    if (best_size is None or size < best_size) and self.count_crosses(id_word, key) == 0:
+                        best_size = size
+                        best_key = key
+        return best_key
+
+    def to_grid(self) -> Grid:
+        """Normal grid with exactly the needed size, starting at (0, 0)."""
+        min_col, min_row, _, _ = self.box
+        grid = Grid(*self.get_sides())
+        for id_word, (column_id, row_id, orientation) in self.spot_keys.items():
+            grid.place_word(self.words[id_word], Spot(column_id - min_col, row_id - min_row, orientation))
+        return grid
+
+    def without(self, removed_words: list[int]) -> "GrowingGrid":
+        """Copy of this grid without some words, that become remaining words to place."""
+        copied = GrowingGrid(self.words, self.allow_touching, self.size_weight, self.letter_weight)
+        # any word can be moved in a later round, so the letters of all the words are useful
+        copied.only_remaining_letters = False
+        copied.crossing_spots = {id_word: {} for id_word in removed_words}
+        copied.letter_positions = {}
+        for id_word in removed_words:
+            for position, letter in enumerate(self.words[id_word]):
+                copied.letter_positions.setdefault(letter, []).append((id_word, position))
+
+        nb_letters = 0
+        for id_word, spot_key in self.spot_keys.items():
+            if id_word in copied.crossing_spots:
+                continue
+            word = self.words[id_word]
+            cells = get_spot_cells(word, Spot(*spot_key))
+            copied.spot_keys[id_word] = spot_key
+            copied.box = copied.get_box_with(word, *spot_key)
+            copied.letters.update(zip(cells, word))
+            copied.cells_per_orientation[spot_key[2]].update(cells)
+            nb_letters += len(word)
+        copied.nb_crosses = nb_letters - len(copied.letters)  # a crossed cell is shared by 2 words
+
+        # only the cells that are not crossed yet can be crossed
+        for orientation in (0, 1):
+            cells = copied.cells_per_orientation[orientation] - copied.cells_per_orientation[1 - orientation]
+            copied.add_spots_crossing([(cell, copied.letters[cell]) for cell in sorted(cells)], orientation)
+        return copied
+
+    def count_groups(self) -> int:
+        """Number of groups of words that are not connected to each other."""
+        words_per_cell = {}
+        neighbors = {id_word: [] for id_word in self.spot_keys}
+        for id_word, spot_key in self.spot_keys.items():
+            for cell in get_spot_cells(self.words[id_word], Spot(*spot_key)):
+                other_id = words_per_cell.setdefault(cell, id_word)
+                if other_id != id_word:
+                    neighbors[id_word].append(other_id)
+                    neighbors[other_id].append(id_word)
+        nb_groups = 0
+        seen = set()
+        for id_word in neighbors:
+            if id_word in seen:
+                continue
+            nb_groups += 1
+            seen.add(id_word)
+            to_visit = [id_word]
+            while to_visit:
+                for other_id in neighbors[to_visit.pop()]:
+                    if other_id not in seen:
+                        seen.add(other_id)
+                        to_visit.append(other_id)
+        return nb_groups
+
+
+def place_remaining_words(growing_grid: GrowingGrid, randomness: float) -> None:
+    while growing_grid.crossing_spots:
+        best = growing_grid.find_best_crossing(randomness)
+        if best is None:
+            # no word can cross : place the longest one alone, the others may cross it
+            id_word = max(growing_grid.crossing_spots, key=lambda id_word: len(growing_grid.words[id_word]))
+            best = id_word, growing_grid.find_isolated_spot(id_word)
+        growing_grid.place(*best)
+
+
+def make_growing_grids(
+    words: list[str], allow_touching: bool, size_weight: float, nb_tries: int, end_time=math.inf, letter_weight=0.0
+) -> list[GrowingGrid]:
+    """Build nb_tries different grids (fewer if end_time is reached, but at least one)."""
+    growing_grids = []
+    for id_try in range(nb_tries):
+        if id_try == 0:
+            # start with the longest word, always take the best spot
+            first_word, randomness = max(range(len(words)), key=lambda id_word: len(words[id_word])), 0
+        elif time.perf_counter() > end_time:
+            break
+        else:
+            first_word, randomness = random.randrange(len(words)), GROWING_GRID_RANDOMNESS * random.random()
+        growing_grid = GrowingGrid(words, allow_touching, size_weight, letter_weight)
+        growing_grid.place(first_word, (0, 0, 0))
+        place_remaining_words(growing_grid, randomness)
+        growing_grids.append(growing_grid)
+    return growing_grids
+
+
+def make_best_growing_grid(
+    words: list[str],
+    allow_touching=False,
+    size_weight=GROWING_GRID_SIZE_WEIGHT,
+    nb_tries=GROWING_GRID_NB_TRIES,
+    letter_weight=0.0,
+) -> Grid:
+    growing_grids = make_growing_grids(words, allow_touching, size_weight, nb_tries, letter_weight=letter_weight)
+    best = max(growing_grids, key=lambda growing_grid: growing_grid.get_score())
+    print(f"BEST OF {nb_tries} GRIDS : {best.nb_crosses} crosses, size {best.get_sides()}, score = {best.get_score():.2f}")
+    return best.to_grid()
+
+
+# --------------------------------------------------------------------------------------------------
+# METHOD 14 : improve the best grids of method 13, by removing a few words and placing them again,
+#             until the score has not improved for a while (or the time limit is reached)
+# --------------------------------------------------------------------------------------------------
+def choose_weak_words(growing_grid: GrowingGrid, nb_words: int) -> list[int]:
+    """Random words, those with few crosses for their length are more likely to be picked."""
+    crossed_cells = growing_grid.cells_per_orientation[0] & growing_grid.cells_per_orientation[1]
+    ranks = {}
+    for id_word, (column_id, row_id, orientation) in growing_grid.spot_keys.items():
+        word = growing_grid.words[id_word]
+        cells = get_spot_cells(word, Spot(column_id, row_id, orientation))
+        crosses_ratio = sum(cell in crossed_cells for cell in cells) / len(word)
+        ranks[id_word] = random.random() * (0.1 + crosses_ratio)
+    return sorted(ranks, key=ranks.get)[:nb_words]
+
+
+def choose_area_words(growing_grid: GrowingGrid, nb_words: int) -> list[int]:
+    """A random word and the words with the closest centers."""
+    centers = {}
+    for id_word, (column_id, row_id, orientation) in growing_grid.spot_keys.items():
+        half_length = (len(growing_grid.words[id_word]) - 1) / 2
+        if orientation == 0:
+            centers[id_word] = (column_id + half_length, row_id)
+        else:
+            centers[id_word] = (column_id, row_id + half_length)
+    center = centers[random.choice(list(centers))]
+    return sorted(centers, key=lambda id_word: math.dist(centers[id_word], center))[:nb_words]
+
+
+def choose_border_words(growing_grid: GrowingGrid, nb_words: int) -> list[int]:
+    """The words closest to one end of the longest side : the only way to make the grid smaller."""
+    nb_columns, nb_rows = growing_grid.get_sides()
+    axis = 0 if nb_columns > nb_rows or (nb_columns == nb_rows and random.random() < 0.5) else 1
+    from_start = random.random() < 0.5
+    distances = {}
+    for id_word, spot_key in growing_grid.spot_keys.items():
+        first = spot_key[axis]
+        last = first + (len(growing_grid.words[id_word]) - 1 if spot_key[2] == axis else 0)
+        distances[id_word] = first - growing_grid.box[axis] if from_start else growing_grid.box[axis + 2] - last
+    return sorted(distances, key=distances.get)[:nb_words]
+
+
+def improve_growing_grid(growing_grid: GrowingGrid, max_stale_rounds: int, deadline: float) -> Tuple[GrowingGrid, int]:
+    """Return the best grid found, and the number of rounds done."""
+    nb_words = len(growing_grid.words)
+    current = best = growing_grid
+    best_score = best.get_score()
+    nb_groups = best.count_groups()
+    nb_rounds = 0
+    stale_rounds = 0  # rounds since the last improvement of the best score
+    while nb_words > 1 and stale_rounds < max_stale_rounds and time.perf_counter() < deadline:
+        nb_rounds += 1
+        # small changes first, bigger ones when the score doesn't improve anymore
+        max_removed = IMPROVE_MIN_REMOVED + round(
+            (IMPROVE_MAX_REMOVED - IMPROVE_MIN_REMOVED) * stale_rounds / max_stale_rounds
+        )
+        nb_removed = min(random.randint(2, max_removed), nb_words - 1)
+        choose_words = random.choices([choose_weak_words, choose_area_words, choose_border_words], [50, 30, 20])[0]
+
+        candidate = current.without(choose_words(current, nb_removed))
+        place_remaining_words(candidate, IMPROVE_RANDOMNESS * random.random())
+        score = candidate.get_score()
+
+        stale_rounds += 1
+        # a slightly worse grid is accepted, to not get stuck, but never one with more separate groups
+        if score >= best_score - IMPROVE_TOLERANCE:
+            candidate_nb_groups = candidate.count_groups()
+            if candidate_nb_groups <= nb_groups:
+                current = candidate
+                nb_groups = candidate_nb_groups
+                if score > best_score + 1e-9:
+                    best, best_score = candidate, score
+                    stale_rounds = 0
+    return best, nb_rounds
+
+
+def make_improved_growing_grid(
+    words: list[str],
+    allow_touching=False,
+    size_weight=GROWING_GRID_SIZE_WEIGHT,
+    time_limit=IMPROVE_TIME_LIMIT,
+    letter_weight=0.0,
+) -> Grid:
+    start_time = time.perf_counter()
+    end_time = start_time + time_limit
+    # keep at least half of the time to improve the grids
+    build_end_time = start_time + time_limit / 2
+    growing_grids = make_growing_grids(
+        words, allow_touching, size_weight, IMPROVE_NB_FIRST_GRIDS, build_end_time, letter_weight
+    )
+    growing_grids.sort(key=lambda growing_grid: growing_grid.get_score(), reverse=True)
+    starting_grids = growing_grids[:IMPROVE_NB_STARTS]
+
+    best = starting_grids[0]
+    for id_start, growing_grid in enumerate(starting_grids):
+        # share the remaining time between the remaining starting grids
+        now = time.perf_counter()
+        deadline = now + (end_time - now) / (len(starting_grids) - id_start)
+        improved, nb_rounds = improve_growing_grid(growing_grid, IMPROVE_STALE_ROUNDS_PER_WORD * len(words), deadline)
+        print(
+            f"GRID {id_start} IMPROVED IN {nb_rounds} ROUNDS : {growing_grid.nb_crosses} -> {improved.nb_crosses} crosses, "
+            f"size {growing_grid.get_sides()} -> {improved.get_sides()}"
+        )
+        if improved.get_score() > best.get_score():
+            best = improved
+    return best.to_grid()
+
+
+# methods with a fixed grid size (methods 13 to 16 have their own functions)
 GRID_MAKERS = {
     8: force_cross_grid_maker_check_final_grid_size_increase,
     10: grid_maker_best_cross,
@@ -723,13 +1222,9 @@ GRID_MAKERS = {
 }
 
 
-def generate_crossword(words=None, size=None, size_heuristic="min_max_side", method=12, allow_touching=False):
+def make_fixed_size_grid(available_words, size_heuristic, method, allow_touching) -> Grid:
+    """Try to place all the words in a grid of a fixed size, and retry with a bigger one if they don't fit."""
     grid_maker = GRID_MAKERS[method]
-    if words is None:
-        available_words = words_loading()
-    else:
-        # same case and no accents, so that identical letters can cross
-        available_words = [unidecode(word).upper() for word in words]
     grid_nb_col, grid_nb_rows = get_grid_parameters(available_words)
     current_best_grid = None
     size_to_beat = math.inf
@@ -754,6 +1249,40 @@ def generate_crossword(words=None, size=None, size_heuristic="min_max_side", met
         print(f"COMPUTATION TIME : {end_time - start_time:.2f}s")
         grid_nb_col += 1
         grid_nb_rows += 1
+    return grid
+
+
+def generate_crossword(
+    words=None,
+    size=None,
+    size_heuristic="min_max_side",
+    method=15,
+    allow_touching=False,
+    time_limit=IMPROVE_TIME_LIMIT,
+):
+    if words is None:
+        available_words = words_loading()
+    else:
+        # same case and no accents, so that identical letters can cross
+        available_words = [unidecode(word).upper() for word in words]
+    if method == 13:
+        grid = make_best_growing_grid(available_words, allow_touching)
+        grid.print_grid()
+    elif method == 14:
+        grid = make_improved_growing_grid(available_words, allow_touching, time_limit=time_limit)
+        grid.print_grid()
+    elif method == 15:
+        # method 14 + bonus for the letters kept free
+        grid = make_improved_growing_grid(
+            available_words, allow_touching, time_limit=time_limit, letter_weight=LETTER_WEIGHT
+        )
+        grid.print_grid()
+    elif method == 16:
+        # method 13 + bonus for the letters kept free
+        grid = make_best_growing_grid(available_words, allow_touching, letter_weight=LETTER_WEIGHT)
+        grid.print_grid()
+    else:
+        grid = make_fixed_size_grid(available_words, size_heuristic, method, allow_touching)
 
     print("\n")
     grid.get_grid_stats()

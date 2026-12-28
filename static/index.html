@@ -13,20 +13,27 @@
     <textarea id="words" rows="3" placeholder="PYTHON, GRID, CROSSWORD, CODE"></textarea>
 
     <div class="option-controls">
-      <select id="method" aria-label="Generation method">
+      <select id="method" autocomplete="off" aria-label="Generation method">
         <option value="8">Method 8: smallest grid</option>
         <option value="10">Method 10: most crossings, any size</option>
         <option value="11">Method 11: most crossings, then smallest grid</option>
-        <option value="12" selected>Method 12: method 11 + retry isolated words</option>
+        <option value="12">Method 12: method 11 + retry isolated words</option>
+        <option value="13">Method 13: growing grid, best of 100 tries</option>
+        <option value="14">Method 14: method 13 + improve the best grids (slower)</option>
+        <option value="15" selected>Method 15: method 14 + keep useful letters free</option>
+        <option value="16">Method 16: method 13 + keep useful letters free</option>
       </select>
+      <label for="max-time" class="inline-label">Max time (s)</label>
+      <input id="max-time" type="number" min="1" max="300" step="1" value="10" autocomplete="off"
+             title="Only for methods 14 and 15. They stop earlier if the grid doesn't improve anymore" />
       <button id="separate-btn" class="toggle-btn" type="button" aria-pressed="true"
               title="When on, words can't be side by side or end to end">Keep words apart: on</button>
     </div>
 
     <div class="option-controls">
-      <button id="random-btn" class="toggle-btn" type="button" aria-pressed="false">Random words: off</button>
+      <button id="random-btn" class="toggle-btn" type="button" aria-pressed="true">Random words: on</button>
       <input id="total-words" type="number" min="1" max="100" step="1"
-             placeholder="Total number of words" aria-label="Total number of words" disabled />
+             placeholder="Total number of words" aria-label="Total number of words" value="100" autocomplete="off" />
     </div>
 
     <div class="controls">
