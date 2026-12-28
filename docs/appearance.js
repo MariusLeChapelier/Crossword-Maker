@@ -35,8 +35,8 @@ themeBtn.addEventListener("click", () => {
 });
 
 export function updateAppearanceTexts() {
-  themeBtn.textContent = t(isDark() ? "lightMode" : "darkMode");
-  autoBothBtn.textContent = `${t("autoBoth")}${t("colon")}${t(isBothAuto ? "on" : "off")}`;
+  themeBtn.title = t(isDark() ? "lightMode" : "darkMode");
+  themeBtn.setAttribute("aria-label", themeBtn.title);
 }
 
 // ---------- Colors ----------
@@ -94,16 +94,13 @@ function toHex({ hue, saturation, lightness }) {
 
 function setBothAuto(isAuto) {
   isBothAuto = isAuto;
-  autoBothBtn.setAttribute("aria-pressed", String(isAuto));
+  autoBothBtn.setAttribute("aria-checked", String(isAuto));
   colorInputs.both.disabled = isAuto;
   saveSetting("auto-both", String(isAuto));
   applyColors();
 }
 
-autoBothBtn.addEventListener("click", () => {
-  setBothAuto(!isBothAuto);
-  updateAppearanceTexts();
-});
+autoBothBtn.addEventListener("click", () => setBothAuto(!isBothAuto));
 
 function applyColors() {
   for (const [name, color] of Object.entries(getColors())) {
@@ -124,7 +121,6 @@ for (const [name, input] of Object.entries(colorInputs)) {
 byId("reset-colors-btn").addEventListener("click", () => {
   Object.assign(colors, DEFAULT_COLORS);
   setBothAuto(false);
-  updateAppearanceTexts();
   saveSetting("colors", JSON.stringify(colors));
 });
 

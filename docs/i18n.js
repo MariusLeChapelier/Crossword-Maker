@@ -6,15 +6,17 @@ const pluriel = (count, singulier, formePluriel) => `${count} ${count < 2 ? sing
 
 const TEXTS = {
   en: {
-    title: "Crossword Generator",
     colon: ": ",
-    on: "on",
-    off: "off",
+    on: "On",
+    off: "Off",
     language: "Language",
     darkMode: "Dark mode",
     lightMode: "Light mode",
 
-    wordsLabel: "Words: one per line, with a definition if you want",
+    generateTitle: "Generate the grid",
+    customizeTitle: "Customize the grid",
+
+    wordsLabel: "Your words: one per line, with a definition if you want",
     import: "Import TXT / CSV",
     importHelp:
       "One word per line, or a table with the words in the first column and the definitions in the second one",
@@ -23,9 +25,10 @@ const TEXTS = {
     time: "Time (s)",
     timeHelp: "A longer search gives better grids. You can stop it at any time",
     randomWords: "Random words",
-    totalWords: "Total number of words",
+    randomWordsHelp: "French words added to yours",
     generate: "Generate",
-    stop: "Stop",
+    generating: "Grid generation…",
+    stop: "Stop generation early",
     clear: "Clear",
 
     whatToShow: "What to show",
@@ -42,15 +45,12 @@ const TEXTS = {
     down: "Down",
     letters: ({ count }) => `(${plural(count, "letter", "letters")})`,
 
-    appearance: "Colors and background",
-    colorAcross: "Across",
-    colorDown: "Down",
     colorBoth: "Both",
     autoBoth: "Automatic “Both”",
     autoBothHelp: "When on, this color is halfway between Across and Down",
     colorFilled: "Letter cells",
     colorEmpty: "Empty cells",
-    emptyCells: "Empty cells",
+    emptyCellsHelp: "What the empty cells show: a color, or a part of an image",
     plainColor: "Color",
     backgroundImage: "Image",
     changeImage: "Change image",
@@ -60,8 +60,7 @@ const TEXTS = {
     ready: "Ready.",
     summary: ({ nbWords, nbCrosses, width, height }) =>
       `${plural(nbWords, "word", "words")}, ${plural(nbCrosses, "crossing", "crossings")}, ${width}x${height} grid.`,
-    searching: ({ seconds, maxTime }) => `Searching… ${seconds} / ${maxTime} s.`,
-    stopped: "Stopped.",
+    stopped: "Stopped early.",
     imported: ({ nbWords, nbDefinitions }) =>
       `Imported ${plural(nbWords, "word", "words")}, ${nbDefinitions} with a definition.`,
     noWordsInFile: ({ name }) => `No words found in ${name}.`,
@@ -71,13 +70,7 @@ const TEXTS = {
     loadingError: ({ error }) => `Could not load the random words (${error}). Try to reload the page.`,
     workerError: "Could not run the generator. Try to reload the page, or a more recent browser.",
     searchError: ({ error }) => `Error: ${error}`,
-    badTotal: ({ max }) => `Enter a total number of words between 1 and ${max}.`,
-    tooManyWords: ({ count }) => `You wrote ${count} words: turn off the random words to use them all.`,
-    totalTooSmall: ({ count }) =>
-      `You wrote ${plural(count, "word", "words")}, so the total must be at least ${count}.`,
-    noWords: "Enter at least one word.",
-    badTime: "Enter a time between 1 and 300 seconds.",
-
+    noWords: "Write at least one word, or add random words.",
     credits: `The random words come from <a href="http://www.lexique.org">Lexique 3.83</a>
       by Boris New, Christophe Pallier and contributors, licensed under
       <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
@@ -86,15 +79,17 @@ const TEXTS = {
   },
 
   fr: {
-    title: "Générateur de mots croisés",
     colon: " : ",
-    on: "oui",
-    off: "non",
+    on: "Oui",
+    off: "Non",
     language: "Langue",
     darkMode: "Mode sombre",
     lightMode: "Mode clair",
 
-    wordsLabel: "Mots : un par ligne, avec une définition si vous voulez",
+    generateTitle: "Générer la grille",
+    customizeTitle: "Personnaliser la grille",
+
+    wordsLabel: "Vos mots : un par ligne, avec une définition si vous voulez",
     import: "Importer TXT / CSV",
     importHelp:
       "Un mot par ligne, ou un tableau avec les mots dans la première colonne et les définitions dans la deuxième",
@@ -103,9 +98,10 @@ const TEXTS = {
     time: "Temps (s)",
     timeHelp: "Une recherche plus longue donne de meilleures grilles. Vous pouvez l'arrêter à tout moment",
     randomWords: "Mots aléatoires",
-    totalWords: "Nombre total de mots",
+    randomWordsHelp: "Mots français ajoutés aux vôtres",
     generate: "Générer",
-    stop: "Arrêter",
+    generating: "Génération de la grille…",
+    stop: "Arrêter la génération",
     clear: "Effacer",
 
     whatToShow: "Affichage",
@@ -122,15 +118,12 @@ const TEXTS = {
     down: "Verticalement",
     letters: ({ count }) => `(${pluriel(count, "lettre", "lettres")})`,
 
-    appearance: "Couleurs et fond",
-    colorAcross: "Horizontal",
-    colorDown: "Vertical",
     colorBoth: "Les deux",
     autoBoth: "« Les deux » automatique",
     autoBothHelp: "Si oui, cette couleur est à mi-chemin entre Horizontal et Vertical",
     colorFilled: "Cases à lettres",
     colorEmpty: "Cases vides",
-    emptyCells: "Cases vides",
+    emptyCellsHelp: "Ce que montrent les cases vides : une couleur, ou une partie d'une image",
     plainColor: "Couleur",
     backgroundImage: "Image",
     changeImage: "Changer l'image",
@@ -140,8 +133,7 @@ const TEXTS = {
     ready: "Prêt.",
     summary: ({ nbWords, nbCrosses, width, height }) =>
       `${pluriel(nbWords, "mot", "mots")}, ${pluriel(nbCrosses, "croisement", "croisements")}, grille de ${width}x${height}.`,
-    searching: ({ seconds, maxTime }) => `Recherche… ${seconds} / ${maxTime} s.`,
-    stopped: "Arrêté.",
+    stopped: "Génération arrêtée.",
     imported: ({ nbWords, nbDefinitions }) =>
       `${pluriel(nbWords, "mot importé", "mots importés")}, dont ${nbDefinitions} avec une définition.`,
     noWordsInFile: ({ name }) => `Aucun mot trouvé dans ${name}.`,
@@ -151,13 +143,7 @@ const TEXTS = {
     loadingError: ({ error }) => `Impossible de charger les mots aléatoires (${error}). Essayez de recharger la page.`,
     workerError: "Impossible de lancer le générateur. Essayez de recharger la page, ou un navigateur plus récent.",
     searchError: ({ error }) => `Erreur : ${error}`,
-    badTotal: ({ max }) => `Entrez un nombre total de mots entre 1 et ${max}.`,
-    tooManyWords: ({ count }) => `Vous avez écrit ${count} mots : désactivez les mots aléatoires pour tous les utiliser.`,
-    totalTooSmall: ({ count }) =>
-      `Vous avez écrit ${pluriel(count, "mot", "mots")}, donc le total doit être d'au moins ${count}.`,
-    noWords: "Entrez au moins un mot.",
-    badTime: "Entrez un temps entre 1 et 300 secondes.",
-
+    noWords: "Écrivez au moins un mot, ou ajoutez des mots aléatoires.",
     credits: `Les mots aléatoires viennent de <a href="http://www.lexique.org">Lexique 3.83</a>,
       de Boris New, Christophe Pallier et leurs contributeurs, sous licence
       <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
@@ -186,7 +172,6 @@ export function t(key, values) {
 /** Translate the elements with a data-i18n attribute (text), or data-i18n-title / data-i18n-label (attributes). */
 export function translatePage() {
   document.documentElement.lang = language;
-  document.title = t("title");
   for (const element of document.querySelectorAll("[data-i18n]")) element.textContent = t(element.dataset.i18n);
   for (const element of document.querySelectorAll("[data-i18n-title]")) element.title = t(element.dataset.i18nTitle);
   for (const element of document.querySelectorAll("[data-i18n-label]")) {

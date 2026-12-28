@@ -3,28 +3,30 @@ import { describeWord, drawImage, drawPdf, getWordCells, numberWords } from "./d
 import { getLanguage, setLanguage, t, translatePage } from "./i18n.js";
 import { parseWords, readWordsFile } from "./words.js";
 
-const MAX_WORDS = 100;
-const VERSION = new URL(import.meta.url).search; // "?v=2" for example, see index.html
+const VERSION = new URL(import.meta.url).search; // "?v=8" for example, see index.html
+const OPENING_TIME = 450; // milliseconds, a bit more than the animation of the sections in style.css
+const NB_WORDS_PER_COLUMN = 10; // for the columns of the definitions, on a large screen
 
 const byId = (id) => document.getElementById(id);
 const generateBtn = byId("generate-btn");
-const stopBtn = byId("stop-btn");
 const importFile = byId("import-file");
+const separateBtn = byId("separate-btn");
 const puzzleBtn = byId("puzzle-btn");
 const solutionBtn = byId("solution-btn");
 const definitionsBtn = byId("definitions-btn");
-const separateBtn = byId("separate-btn");
-const randomBtn = byId("random-btn");
+const saveBtns = [byId("image-btn"), byId("pdf-btn"), byId("export-btn")];
 const wordsInput = byId("words");
 const maxTimeInput = byId("max-time");
-const totalWordsInput = byId("total-words");
+const randomWordsInput = byId("random-words");
 const statusEl = byId("status");
-const resultControls = byId("result-controls");
+const resultEl = byId("result");
+const progressEl = byId("progress");
+const progressBar = byId("progress-bar");
 const gridContainer = byId("grid-container");
 const definitionsEl = byId("definitions");
 
-let crossword = null; // { rows, words: [{ word, definition, col, row, orientation }] } on the page
-let search = null; // { startTime, maxTime, timer, definitions } of the current search
+let crossword = null; // { rows, words: [{ word, definition, col, row, orientation }], nbCrosses } on the page
+let search = null; // { startTime, maxTime, timer, definitions, hasResult } of the current search
 let getStatus = () => t("loading"); // text of the status, in the current language
 let randomWords = []; // [{ word, definition }]
 
@@ -63,24 +65,50 @@ function startWorker() {
   worker = newWorker;
 }
 
+// ---------- Sections ----------
+const sections = ["generate", "customize"].map((name) => ({
+  name,
+  section: byId(`${name}-section`),
+  title: byId(`${name}-title`),
+  body: byId(`${name}-body`),
+}));
+
+/** Open a section, and close the other one. */
+function openSection(openedName) {
+  for (const { name, section, title, body } of sections) {
+    const isOpen = name === openedName;
+    section.classList.toggle("is-open", isOpen);
+    title.setAttribute("aria-expanded", String(isOpen));
+    body.toggleAttribute("inert", !isOpen); // the hidden buttons can't be reached with the keyboard
+  }
+}
+
+for (const { name, title } of sections) title.addEventListener("click", () => openSection(name));
+openSection("generate");
+
 // ---------- Search ----------
 function startSearch(words, allowTouching, maxTime) {
   search = {
     startTime: performance.now(),
     maxTime,
-    timer: setInterval(showProgress, 200),
+    timer: setInterval(showProgress, 50),
     definitions: new Map(words.map(({ word, definition }) => [word, definition])),
+    hasResult: false,
   };
-  generateBtn.disabled = true;
-  stopBtn.disabled = false;
+  setStatus(() => "");
+  updateResult();
   showProgress();
+  resultEl.scrollIntoView({ behavior: "smooth", block: "start" });
   worker.postMessage({ words: words.map(({ word }) => word), allow_touching: allowTouching, time_limit: maxTime });
 }
 
 function showProgress() {
-  const { startTime, maxTime, hasResult } = search;
-  const seconds = Math.min(maxTime, Math.floor((performance.now() - startTime) / 1000));
-  setStatus(() => [t("searching", { seconds, maxTime }), hasResult ? getSummary() : ""].join(" ").trim());
+  const { startTime, maxTime } = search;
+  const seconds = Math.min(maxTime, (performance.now() - startTime) / 1000);
+  byId("progress-time").textContent = `${Math.floor(seconds)} / ${maxTime} s`;
+  byId("progress-fill").style.width = `${maxTime > 0 ? (seconds / maxTime) * 100 : 100}%`;
+  progressBar.setAttribute("aria-valuemax", String(maxTime));
+  progressBar.setAttribute("aria-valuenow", String(Math.floor(seconds)));
 }
 
 function getSummary() {
@@ -101,16 +129,22 @@ function showResult({ rows, words, nb_crosses }) {
     nbCrosses: nb_crosses,
   };
   search.hasResult = true;
-  renderCrossword();
-  showProgress();
+  renderGrid();
+  setStatus(getSummary);
 }
 
 function endSearch(getText) {
+  const hasResult = search?.hasResult;
   if (search) clearInterval(search.timer);
   search = null;
-  generateBtn.disabled = false;
-  stopBtn.disabled = true;
   setStatus(getText);
+  updateResult();
+  if (!hasResult) return;
+  openSection("customize");
+  // once the sections have their final height
+  setTimeout(() => {
+    if (!search) byId("customize-section").scrollIntoView({ behavior: "smooth", block: "start" });
+  }, OPENING_TIME);
 }
 
 // The worker can't receive messages during a search, so it is replaced by a new one.
@@ -122,32 +156,24 @@ function stopSearch() {
   endSearch(() => [t("stopped"), hasResult ? getSummary() : ""].join(" ").trim());
 }
 
-stopBtn.addEventListener("click", stopSearch);
+byId("stop-btn").addEventListener("click", stopSearch);
 
 // ---------- Options ----------
-const toggles = []; // [button, key of its label]
+const isToggleOn = (button) => button.getAttribute("aria-checked") === "true";
 
-function makeToggle(button, labelKey, onChange) {
-  toggles.push([button, labelKey]);
+function initToggle(button, onChange) {
   button.addEventListener("click", () => {
-    const isOn = !isToggleOn(button);
-    button.setAttribute("aria-pressed", String(isOn));
-    updateToggles();
-    if (onChange) onChange(isOn);
+    button.setAttribute("aria-checked", String(!isToggleOn(button)));
+    if (onChange) onChange();
   });
 }
-const isToggleOn = (button) => button.getAttribute("aria-pressed") === "true";
+initToggle(separateBtn);
 
-function updateToggles() {
-  for (const [button, labelKey] of toggles) {
-    button.textContent = `${t(labelKey)}${t("colon")}${t(isToggleOn(button) ? "on" : "off")}`;
-  }
+for (const input of [randomWordsInput, maxTimeInput]) {
+  const showValue = () => (byId(`${input.id}-value`).textContent = input.value);
+  input.addEventListener("input", showValue);
+  showValue();
 }
-
-makeToggle(separateBtn, "keepApart");
-makeToggle(randomBtn, "randomWords", (isOn) => {
-  totalWordsInput.disabled = !isOn;
-});
 
 // ---------- Words ----------
 byId("import-btn").addEventListener("click", () => importFile.click());
@@ -173,7 +199,7 @@ importFile.addEventListener("change", async () => {
   showMessage(() => t("imported", { nbWords: words.length, nbDefinitions }));
 });
 
-// The status shows the progress during a search
+// The status shows the grid found so far during a search
 function showMessage(getText) {
   if (!search) setStatus(getText);
 }
@@ -191,57 +217,64 @@ function pickRandomWords(nbWords, excludedWords) {
 }
 
 generateBtn.addEventListener("click", () => {
-  const words = parseWords(wordsInput.value);
-  let totalWords = words.length;
-  if (isToggleOn(randomBtn)) {
-    totalWords = Number(totalWordsInput.value);
-    if (!Number.isInteger(totalWords) || totalWords < 1 || totalWords > MAX_WORDS) {
-      setStatus(() => t("badTotal", { max: MAX_WORDS }));
-      return;
-    }
-    if (words.length > MAX_WORDS) {
-      setStatus(() => t("tooManyWords", { count: words.length }));
-      return;
-    }
-    if (totalWords < words.length) {
-      setStatus(() => t("totalTooSmall", { count: words.length }));
-      return;
-    }
-  } else if (words.length === 0) {
+  const userWords = parseWords(wordsInput.value);
+  const words = userWords.concat(pickRandomWords(Number(randomWordsInput.value), userWords));
+  if (words.length === 0) {
     setStatus(() => t("noWords"));
     return;
   }
+  startSearch(words, !isToggleOn(separateBtn), Number(maxTimeInput.value));
+});
 
-  const maxTime = Number(maxTimeInput.value);
-  if (!(maxTime >= 1 && maxTime <= 300)) {
-    setStatus(() => t("badTime"));
-    return;
-  }
-
-  const allWords = words.concat(pickRandomWords(totalWords - words.length, words));
-  startSearch(allWords, !isToggleOn(separateBtn), maxTime);
+byId("clear-btn").addEventListener("click", () => {
+  stopSearch();
+  wordsInput.value = "";
+  crossword = null;
+  updateResult();
+  openSection("generate");
+  if (!generateBtn.disabled) setStatus(() => "");
 });
 
 // ---------- Result ----------
-const isSolution = () => isToggleOn(solutionBtn);
+const isSolution = () => solutionBtn.getAttribute("aria-pressed") === "true";
 const hasDefinitions = () => isToggleOn(definitionsBtn);
 
 function setSolution(isShown) {
   solutionBtn.setAttribute("aria-pressed", String(isShown));
   puzzleBtn.setAttribute("aria-pressed", String(!isShown));
-  renderCrossword();
+  updateResult();
 }
 puzzleBtn.addEventListener("click", () => setSolution(false));
 solutionBtn.addEventListener("click", () => setSolution(true));
-makeToggle(definitionsBtn, "definitions", renderCrossword);
+initToggle(definitionsBtn, renderDefinitions);
 
-function renderCrossword() {
-  resultControls.hidden = !crossword;
-  gridContainer.replaceChildren();
+/** During a search, the grid is blurry behind the progress bar, and the definitions are hidden. */
+function updateResult() {
+  const isSearching = Boolean(search);
+  resultEl.hidden = !crossword && !isSearching;
+  resultEl.classList.toggle("is-generating", isSearching);
+  progressEl.hidden = !isSearching;
+  if (randomWords.length > 0) generateBtn.disabled = isSearching;
+  for (const button of saveBtns) button.disabled = !crossword || isSearching;
+  renderGrid();
+  renderDefinitions();
+}
+
+function renderGrid() {
+  const grid = gridContainer.firstChild;
+  if (!crossword) {
+    gridContainer.replaceChildren();
+    return;
+  }
+  // the grid element is kept, so that its blur can disappear smoothly
+  const gridEl = grid ?? gridContainer.appendChild(createElement("div", "grid"));
+  gridEl.style.gridTemplateColumns = `repeat(${crossword.rows[0].length}, 1fr)`;
+  gridEl.replaceChildren(...createCells(crossword));
+}
+
+function renderDefinitions() {
   definitionsEl.replaceChildren();
-  if (!crossword) return;
-  gridContainer.appendChild(createGrid(crossword));
-  if (hasDefinitions()) definitionsEl.append(...createDefinitions(crossword.words));
+  if (crossword && !search && hasDefinitions()) definitionsEl.append(...createDefinitions(crossword.words));
 }
 
 function createElement(tag, className, text) {
@@ -251,13 +284,11 @@ function createElement(tag, className, text) {
   return element;
 }
 
-function createGrid({ rows, words }) {
+function createCells({ rows, words }) {
   const { numbers } = numberWords(words);
   const [acrossCells, downCells] = getWordCells(words);
-  const grid = createElement("div", "grid");
-  grid.style.gridTemplateColumns = `repeat(${rows[0].length}, 1fr)`;
-  rows.forEach((row, r) => {
-    [...row].forEach((letter, c) => {
+  return rows.flatMap((row, r) =>
+    [...row].map((letter, c) => {
       const key = `${r},${c}`;
       const cell = createElement("div", letter === " " ? "cell empty" : "cell filled");
       if (acrossCells.has(key)) cell.classList.add("horiz-word");
@@ -267,14 +298,15 @@ function createGrid({ rows, words }) {
         cell.appendChild(createElement("span", `cell-number number-${direction}`, String(number)));
       }
       if (letter !== " " && isSolution()) cell.appendChild(createElement("span", "cell-letter", letter));
-      grid.appendChild(cell);
-    });
-  });
-  return grid;
+      return cell;
+    })
+  );
 }
 
 function createDefinitions(words) {
   const { across, down } = numberWords(words);
+  const nbColumns = Math.ceil(Math.max(across.length, down.length) / NB_WORDS_PER_COLUMN);
+  definitionsEl.style.setProperty("--nb-columns", String(nbColumns));
   return [["across", across], ["down", down]]
     .filter(([, sectionWords]) => sectionWords.length > 0)
     .map(([direction, sectionWords]) => {
@@ -303,7 +335,11 @@ function saveFile(blob, name) {
 }
 
 const getFileName = (extension) => `crossword-${isSolution() ? "solution" : "puzzle"}.${extension}`;
-const getDrawingOptions = () => ({ isSolution: isSolution(), hasDefinitions: hasDefinitions(), appearance: getAppearance() });
+const getDrawingOptions = () => ({
+  isSolution: isSolution(),
+  hasDefinitions: hasDefinitions(),
+  appearance: getAppearance(),
+});
 
 byId("image-btn").addEventListener("click", () => {
   const name = getFileName("png");
@@ -322,16 +358,25 @@ byId("export-btn").addEventListener("click", () => {
   saveFile(new Blob([csv], { type: "text/csv" }), "crossword.csv");
 });
 
-byId("clear-btn").addEventListener("click", () => {
-  stopSearch();
-  wordsInput.value = "";
-  crossword = null;
-  renderCrossword();
-  if (!generateBtn.disabled) setStatus(() => "");
-});
-
 // ---------- Language ----------
+const languageBtn = byId("language-btn");
+const languageMenu = byId("language-menu");
 const languageBtns = { en: byId("en-btn"), fr: byId("fr-btn") };
+
+function showLanguageMenu(isShown) {
+  languageMenu.hidden = !isShown;
+  languageBtn.setAttribute("aria-expanded", String(isShown));
+}
+
+languageBtn.addEventListener("click", () => showLanguageMenu(languageMenu.hidden));
+document.addEventListener("click", ({ target }) => {
+  if (!target.closest(".language-picker")) showLanguageMenu(false);
+});
+document.addEventListener("keydown", ({ key }) => {
+  if (key !== "Escape" || languageMenu.hidden) return;
+  showLanguageMenu(false);
+  languageBtn.focus();
+});
 
 function updateTexts() {
   translatePage();
@@ -339,16 +384,16 @@ function updateTexts() {
   for (const [language, button] of Object.entries(languageBtns)) {
     button.setAttribute("aria-pressed", String(language === getLanguage()));
   }
-  updateToggles();
   updateAppearanceTexts();
   setStatus(getStatus);
-  renderCrossword(); // its titles
+  renderDefinitions();
 }
 
 for (const [language, button] of Object.entries(languageBtns)) {
   button.addEventListener("click", () => {
     setLanguage(language);
     updateTexts();
+    showLanguageMenu(false);
   });
 }
 
