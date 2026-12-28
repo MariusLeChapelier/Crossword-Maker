@@ -1,31 +1,39 @@
+import { describeWord, drawImage, drawPdf, getWordCells, numberWords } from "./drawing.js";
+import { parseWords, readWordsFile } from "./words.js";
+
 const MAX_WORDS = 100;
 
 const byId = (id) => document.getElementById(id);
 const generateBtn = byId("generate-btn");
 const stopBtn = byId("stop-btn");
-const exportBtn = byId("export-btn");
+const importFile = byId("import-file");
+const puzzleBtn = byId("puzzle-btn");
+const solutionBtn = byId("solution-btn");
+const definitionsBtn = byId("definitions-btn");
 const separateBtn = byId("separate-btn");
 const randomBtn = byId("random-btn");
 const wordsInput = byId("words");
 const maxTimeInput = byId("max-time");
 const totalWordsInput = byId("total-words");
 const statusEl = byId("status");
+const resultControls = byId("result-controls");
 const gridContainer = byId("grid-container");
+const definitionsEl = byId("definitions");
 
-let lastRows = null; // most recent grid, for the CSV export
-let search = null; // { startTime, maxTime, timer, summary } of the current search
-let randomWords = [];
+let crossword = null; // { rows, words: [{ word, definition, col, row, orientation }] } on the page
+let search = null; // { startTime, maxTime, timer, summary, definitions } of the current search
+let randomWords = []; // [{ word, definition }]
 
 // ---------- Loading ----------
 let worker = null;
 startWorker();
-fetch("words.txt")
+fetch("definitions.txt")
   .then((response) => {
-    if (!response.ok) throw new Error(`words.txt: ${response.status}`);
+    if (!response.ok) throw new Error(`definitions.txt: ${response.status}`);
     return response.text();
   })
   .then((text) => {
-    randomWords = text.split("\n").map((w) => w.trim()).filter(Boolean);
+    randomWords = parseWords(text);
     statusEl.textContent = "Ready.";
     generateBtn.disabled = false;
   })
@@ -53,11 +61,17 @@ function startWorker() {
 
 // ---------- Search ----------
 function startSearch(words, allowTouching, maxTime) {
-  search = { startTime: performance.now(), maxTime, timer: setInterval(showProgress, 200), summary: "" };
+  search = {
+    startTime: performance.now(),
+    maxTime,
+    timer: setInterval(showProgress, 200),
+    summary: "",
+    definitions: new Map(words.map(({ word, definition }) => [word, definition])),
+  };
   generateBtn.disabled = true;
   stopBtn.disabled = false;
   showProgress();
-  worker.postMessage({ words, allow_touching: allowTouching, time_limit: maxTime });
+  worker.postMessage({ words: words.map(({ word }) => word), allow_touching: allowTouching, time_limit: maxTime });
 }
 
 function showProgress() {
@@ -66,9 +80,8 @@ function showProgress() {
 }
 
 function showResult({ rows, words, nb_crosses }) {
-  lastRows = rows;
-  renderGrid(rows, words);
-  exportBtn.disabled = false;
+  crossword = { rows, words: words.map((word) => ({ ...word, definition: search.definitions.get(word.word) })) };
+  renderCrossword();
   search.summary = `${words.length} word(s), ${nb_crosses} crossings, ${rows[0].length}x${rows.length} grid`;
   showProgress();
 }
@@ -108,18 +121,37 @@ makeToggle(randomBtn, "Random words", (isOn) => {
 });
 
 // ---------- Words ----------
-// "Éclair" -> "ECLAIR" : only capital letters without accents, so that identical letters can cross
-function normalizeWord(word) {
-  return word
-    .replace(/œ/gi, "oe")
-    .replace(/æ/gi, "ae")
-    .normalize("NFD")
-    .toUpperCase()
-    .replace(/[^A-Z]/g, "");
+byId("import-btn").addEventListener("click", () => importFile.click());
+
+importFile.addEventListener("change", async () => {
+  const [file] = importFile.files;
+  importFile.value = ""; // so that the same file can be imported again
+  if (!file) return;
+  let text = "";
+  try {
+    text = readWordsFile(await file.arrayBuffer(), file.name);
+  } catch (err) {
+    showMessage(`Could not read ${file.name} (${err.message}).`);
+    return;
+  }
+  const words = parseWords(text);
+  if (words.length === 0) {
+    showMessage(`No words found in ${file.name}.`);
+    return;
+  }
+  wordsInput.value = [wordsInput.value.trim(), text].filter(Boolean).join("\n");
+  const nbDefinitions = words.filter(({ definition }) => definition).length;
+  showMessage(`Imported ${words.length} word(s), ${nbDefinitions} with a definition.`);
+});
+
+// The status shows the progress during a search
+function showMessage(message) {
+  if (!search) statusEl.textContent = message;
 }
 
 function pickRandomWords(nbWords, excludedWords) {
-  const candidates = randomWords.filter((word) => !excludedWords.includes(word));
+  const excluded = new Set(excludedWords.map(({ word }) => word));
+  const candidates = randomWords.filter(({ word }) => !excluded.has(word));
   for (let i = candidates.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
@@ -128,12 +160,16 @@ function pickRandomWords(nbWords, excludedWords) {
 }
 
 generateBtn.addEventListener("click", () => {
-  const words = wordsInput.value.split(",").map(normalizeWord).filter(Boolean);
+  const words = parseWords(wordsInput.value);
   let totalWords = words.length;
   if (isToggleOn(randomBtn)) {
     totalWords = Number(totalWordsInput.value);
     if (!Number.isInteger(totalWords) || totalWords < 1 || totalWords > MAX_WORDS) {
       statusEl.textContent = `Enter a total number of words between 1 and ${MAX_WORDS}.`;
+      return;
+    }
+    if (words.length > MAX_WORDS) {
+      statusEl.textContent = `You wrote ${words.length} words: turn off the random words to use them all.`;
       return;
     }
     if (totalWords < words.length) {
@@ -156,48 +192,106 @@ generateBtn.addEventListener("click", () => {
 });
 
 // ---------- Result ----------
-exportBtn.addEventListener("click", () => {
-  if (!lastRows) return;
-  const csv = lastRows.map((row) => [...row].map((letter) => letter.trim()).join(",")).join("\n");
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+const isSolution = () => isToggleOn(solutionBtn);
+const hasDefinitions = () => isToggleOn(definitionsBtn);
+
+function setSolution(isShown) {
+  solutionBtn.setAttribute("aria-pressed", String(isShown));
+  puzzleBtn.setAttribute("aria-pressed", String(!isShown));
+  renderCrossword();
+}
+puzzleBtn.addEventListener("click", () => setSolution(false));
+solutionBtn.addEventListener("click", () => setSolution(true));
+makeToggle(definitionsBtn, "Definitions", renderCrossword);
+
+function renderCrossword() {
+  resultControls.hidden = !crossword;
+  gridContainer.replaceChildren();
+  definitionsEl.replaceChildren();
+  if (!crossword) return;
+  gridContainer.appendChild(createGrid(crossword));
+  if (hasDefinitions()) definitionsEl.append(...createDefinitions(crossword.words));
+}
+
+function createElement(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text) element.textContent = text;
+  return element;
+}
+
+function createGrid({ rows, words }) {
+  const { numbers } = numberWords(words);
+  const [acrossCells, downCells] = getWordCells(words);
+  const grid = createElement("div", "grid");
+  grid.style.gridTemplateColumns = `repeat(${rows[0].length}, 1fr)`;
+  rows.forEach((row, r) => {
+    [...row].forEach((letter, c) => {
+      const key = `${r},${c}`;
+      const cell = createElement("div", letter === " " ? "cell empty" : "cell filled");
+      if (acrossCells.has(key)) cell.classList.add("horiz-word");
+      if (downCells.has(key)) cell.classList.add("vert-word");
+      if (numbers.has(key)) cell.appendChild(createElement("span", "cell-number", String(numbers.get(key))));
+      if (letter !== " " && isSolution()) cell.appendChild(createElement("span", "cell-letter", letter));
+      grid.appendChild(cell);
+    });
+  });
+  return grid;
+}
+
+function createDefinitions(words) {
+  const { across, down } = numberWords(words);
+  return [["Across", across], ["Down", down]]
+    .filter(([, sectionWords]) => sectionWords.length > 0)
+    .map(([title, sectionWords]) => {
+      const section = createElement("section");
+      const list = createElement("ol");
+      for (const word of sectionWords) {
+        const item = createElement("li");
+        item.appendChild(createElement("b", "", `${word.number}.`));
+        item.appendChild(createElement("span", "", describeWord(word, isSolution())));
+        list.appendChild(item);
+      }
+      section.appendChild(createElement("h2", "", title));
+      section.appendChild(list);
+      return section;
+    });
+}
+
+// ---------- Export ----------
+function saveFile(blob, name) {
+  const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "crossword.csv";
+  a.download = name;
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+const getFileName = (extension) => `crossword-${isSolution() ? "solution" : "puzzle"}.${extension}`;
+const getDrawingOptions = () => ({ isSolution: isSolution(), hasDefinitions: hasDefinitions() });
+
+byId("image-btn").addEventListener("click", () => {
+  const name = getFileName("png");
+  drawImage(crossword, getDrawingOptions()).toBlob((blob) => {
+    if (blob) saveFile(blob, name);
+    else showMessage("The image is too large for this browser. Try to save a PDF instead.");
+  }, "image/png");
+});
+
+byId("pdf-btn").addEventListener("click", () => {
+  saveFile(drawPdf(crossword, getDrawingOptions()), getFileName("pdf"));
+});
+
+byId("export-btn").addEventListener("click", () => {
+  const csv = crossword.rows.map((row) => [...row].map((letter) => letter.trim()).join(",")).join("\n");
+  saveFile(new Blob([csv], { type: "text/csv" }), "crossword.csv");
 });
 
 byId("clear-btn").addEventListener("click", () => {
   stopSearch();
   wordsInput.value = "";
-  gridContainer.innerHTML = "";
+  crossword = null;
+  renderCrossword();
   if (!generateBtn.disabled) statusEl.textContent = "";
-  lastRows = null;
-  exportBtn.disabled = true;
 });
-
-function renderGrid(rows, words) {
-  // cells of the horizontal (0) and vertical (1) words, to draw their red and blue marks
-  const wordCells = [new Set(), new Set()];
-  for (const { word, col, row, orientation } of words) {
-    for (let i = 0; i < word.length; i++) {
-      wordCells[orientation].add(orientation === 0 ? `${row},${col + i}` : `${row + i},${col}`);
-    }
-  }
-
-  gridContainer.innerHTML = "";
-  const table = document.createElement("div");
-  table.className = "grid";
-  table.style.gridTemplateColumns = `repeat(${rows[0].length}, 1fr)`;
-  rows.forEach((row, r) => {
-    [...row].forEach((letter, c) => {
-      const cellEl = document.createElement("div");
-      cellEl.className = letter === " " ? "cell empty" : "cell filled";
-      cellEl.textContent = letter.trim();
-      if (wordCells[0].has(`${r},${c}`)) cellEl.classList.add("horiz-word");
-      if (wordCells[1].has(`${r},${c}`)) cellEl.classList.add("vert-word");
-      table.appendChild(cellEl);
-    });
-  });
-  gridContainer.appendChild(table);
-}

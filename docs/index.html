@@ -10,8 +10,15 @@
   <main class="container">
     <h1>Crossword Generator</h1>
 
-    <label for="words">Words (comma-separated)</label>
-    <textarea id="words" rows="3" placeholder="PYTHON, GRID, CROSSWORD, CODE"></textarea>
+    <label for="words">Words: one per line, with a definition if you want</label>
+    <textarea id="words" rows="6" placeholder="chat : animal qui miaule
+soleil : il se lève à l'est
+grille"></textarea>
+    <div class="option-controls">
+      <button id="import-btn" type="button"
+              title="One word per line, or a table with the words in the first column and the definitions in the second one">Import TXT / CSV</button>
+      <input id="import-file" type="file" accept=".txt,.csv,text/plain,text/csv" hidden />
+    </div>
 
     <div class="option-controls">
       <button id="separate-btn" class="toggle-btn" type="button" aria-pressed="true"
@@ -30,23 +37,34 @@
     <div class="controls">
       <button id="generate-btn" autocomplete="off" disabled>Generate</button>
       <button id="stop-btn" autocomplete="off" disabled>Stop</button>
-      <button id="export-btn" autocomplete="off" disabled>Export CSV</button>
       <button id="clear-btn">Clear</button>
     </div>
 
     <p id="status">Loading…</p>
 
+    <div id="result-controls" class="controls" hidden>
+      <div class="switch" role="group" aria-label="What to show">
+        <button id="puzzle-btn" type="button" aria-pressed="false">Puzzle</button>
+        <button id="solution-btn" type="button" aria-pressed="true">Solution</button>
+      </div>
+      <button id="definitions-btn" class="toggle-btn" type="button" aria-pressed="true">Definitions: on</button>
+      <button id="image-btn" type="button" title="Saves what is shown below">Save image</button>
+      <button id="pdf-btn" type="button" title="Saves what is shown below, on A4 pages">Save PDF</button>
+      <button id="export-btn" type="button" title="The letters of the solution">Export CSV</button>
+    </div>
+
     <div id="grid-container"></div>
+    <div id="definitions"></div>
 
     <footer>
       The random words come from <a href="http://www.lexique.org">Lexique 3.83</a>
       by Boris New, Christophe Pallier and contributors, licensed under
       <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
-      Changes: selection of 5,000 words, written in capital letters without accents.
-      <a href="words.txt">This list</a> is shared under the same licence.
+      Changes: selection of 5,000 words, with added definitions.
+      <a href="definitions.txt">This list</a> is shared under the same licence.
     </footer>
   </main>
 
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>

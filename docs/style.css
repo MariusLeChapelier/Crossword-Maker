@@ -82,6 +82,7 @@ textarea {
 
 .controls {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
   margin: 1rem 0;
 }
@@ -103,6 +104,36 @@ button:hover:not(:disabled) {
 button:disabled {
   background: #a3a3a3;
   cursor: not-allowed;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.switch {
+  display: flex;
+}
+
+.switch button {
+  background: #d4d4d8;
+  color: #1a1a1a;
+}
+
+.switch button:hover {
+  background: #a1a1aa;
+}
+
+.switch button[aria-pressed="true"] {
+  background: #1a1a1a;
+  color: white;
+}
+
+.switch button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+
+.switch button:last-child {
+  border-radius: 0 6px 6px 0;
 }
 
 #clear-btn {
@@ -139,6 +170,7 @@ button:disabled {
 }
 
 .cell {
+  position: relative;
   width: 28px;
   height: 28px;
   display: flex;
@@ -146,6 +178,20 @@ button:disabled {
   justify-content: center;
   font-weight: 600;
   font-size: 0.95rem;
+}
+
+.cell-number {
+  position: absolute;
+  top: 3px;
+  left: 4px;
+  font-size: 0.5rem;
+  font-weight: 400;
+  line-height: 1;
+}
+
+/* the letter leaves some space for the number */
+.cell-letter {
+  margin-top: 5px;
 }
 
 .cell.filled {
@@ -167,6 +213,36 @@ button:disabled {
 /* a cell can be part of both a horizontal and a vertical word at once */
 .cell.horiz-word.vert-word {
   box-shadow: inset 0 3px 0 0 #dc2626, inset 3px 0 0 0 #2563eb;
+}
+
+/* Across and Down side by side, or one under the other on a small screen */
+#definitions {
+  margin-top: 1rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  column-gap: 2rem;
+  font-size: 0.9rem;
+}
+
+#definitions h2 {
+  font-size: 1rem;
+  margin: 0 0 0.25rem;
+}
+
+#definitions ol {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+}
+
+#definitions li {
+  display: flex;
+  gap: 0.4rem;
+  overflow-wrap: anywhere;
+}
+
+#definitions b {
+  flex: 0 0 1.8rem;
 }
 
 footer {

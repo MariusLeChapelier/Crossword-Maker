@@ -21,6 +21,22 @@ The online version starts again with new grids until the time limit, and keeps t
 The score of a grid is `crossings - 0.15 x longest side`. While placing words, a small bonus also favors the spots that
 keep useful letters free, so that other words can cross them later.
 
+## Words and definitions
+
+Write one word per line, with a definition if you want. Capital letters and accents don't matter:
+
+```
+chat : animal qui miaule
+soleil: il se lève à l'est
+grille
+```
+
+You can also import a TXT file with these lines, or a CSV file with the words in the first column and the definitions in
+the second one, or paste two columns from Excel. [docs/definitions.txt](docs/definitions.txt) is an example with 5,000
+French words, also used for the random words.
+
+The grid can be saved as a PNG image or a PDF file, as a puzzle or with its solution, with or without the definitions.
+
 ## Run it on your computer
 
 ```
@@ -52,8 +68,8 @@ Then open http://127.0.0.1:8010.
 
 - The code is under the [MIT licence](LICENSE).
 - The words come from [Lexique 3.83](http://www.lexique.org) by Boris New, Christophe Pallier and contributors, under
-  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). This applies to `data/` and `docs/words.txt`, which
-  is a modified selection of 5,000 words (see [docs/LICENSE-words.txt](docs/LICENSE-words.txt)).
+  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). This applies to `data/` and `docs/definitions.txt`,
+  a selection of 5,000 words with added definitions (see [docs/LICENSE-words.txt](docs/LICENSE-words.txt)).
 
 New, Boris, Christophe Pallier, Marc Brysbaert, and Ludovic Ferrand. 2004. "Lexique 2: A New French Lexical Database."
 *Behavior Research Methods, Instruments, & Computers* 36 (3): 516-524.
