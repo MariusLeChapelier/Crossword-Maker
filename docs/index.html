@@ -16,9 +16,9 @@
     <div class="option-controls">
       <button id="separate-btn" class="toggle-btn" type="button" aria-pressed="true"
               title="When on, words can't be side by side or end to end">Keep words apart: on</button>
-      <label for="max-time" class="inline-label">Max time (s)</label>
+      <label for="max-time" class="inline-label">Time (s)</label>
       <input id="max-time" type="number" min="1" max="300" step="1" value="10" autocomplete="off"
-             title="It stops earlier if the grid doesn't improve anymore" />
+             title="A longer search gives better grids. You can stop it at any time" />
     </div>
 
     <div class="option-controls">
@@ -29,11 +29,12 @@
 
     <div class="controls">
       <button id="generate-btn" autocomplete="off" disabled>Generate</button>
+      <button id="stop-btn" autocomplete="off" disabled>Stop</button>
       <button id="export-btn" autocomplete="off" disabled>Export CSV</button>
       <button id="clear-btn">Clear</button>
     </div>
 
-    <p id="status">Loading the generator… (about 6 MB on the first visit)</p>
+    <p id="status">Loading…</p>
 
     <div id="grid-container"></div>
 
