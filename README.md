@@ -1,1 +1,57 @@
-# Crossword-Maker
+# Crossword Maker
+
+Give it a list of words, and it builds a crossword grid with as many crossings as possible, while keeping the grid
+fairly small and square.
+
+**Try it online:** https://mariuslechapelier.github.io/Crossword-Maker/
+
+The online version runs entirely in your browser: the Python code is executed by [Pyodide](https://pyodide.org).
+
+## How it works
+
+There are far too many possible grids to try them all, so the algorithm (method 15) looks for a good one:
+
+1. **Build 30 grids.** Each one starts from a single word and grows in any direction. At each step, all the remaining
+   words are compared at all the places where they can cross a placed word, and the best one is added.
+2. **Improve the best 3.** A few words are removed and placed again, and the change is kept if the grid is better, or
+   only slightly worse. It stops when the score has not improved for a while, or at the time limit.
+
+The score of a grid is `crossings - 0.15 x longest side`. While placing words, a small bonus also favors the spots that
+keep useful letters free, so that other words can cross them later.
+
+## Run it on your computer
+
+```
+pip install -r requirements.txt
+uvicorn main:app --app-dir app --reload
+```
+
+Then open http://127.0.0.1:8000. This version has all the methods (8 and 10 to 16) to compare them, and picks its
+random words from the whole Lexique database.
+
+To test the online version locally:
+
+```
+python -m http.server 8010 --directory docs
+```
+
+Then open http://127.0.0.1:8010.
+
+## Folders
+
+| Folder | Content |
+|---|---|
+| `docs/` | The online version, published with GitHub Pages (method 15 only) |
+| `app/` | The local web app: FastAPI server, algorithms and page |
+| `experiments/` | The script with all the methods that were tried, and ideas |
+| `data/` | The Lexique database and its documentation |
+
+## Licences
+
+- The code is under the [MIT licence](LICENSE).
+- The words come from [Lexique 3.83](http://www.lexique.org) by Boris New, Christophe Pallier and contributors, under
+  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). This applies to `data/` and `docs/words.txt`, which
+  is a modified selection of 5,000 words (see [docs/LICENSE-words.txt](docs/LICENSE-words.txt)).
+
+New, Boris, Christophe Pallier, Marc Brysbaert, and Ludovic Ferrand. 2004. "Lexique 2: A New French Lexical Database."
+*Behavior Research Methods, Instruments, & Computers* 36 (3): 516-524.

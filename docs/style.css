@@ -37,6 +37,49 @@ textarea {
   resize: vertical;
 }
 
+.option-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.toggle-btn[aria-pressed="false"] {
+  background: #6b7280;
+}
+
+.toggle-btn[aria-pressed="true"] {
+  background: #16a34a;
+}
+
+#total-words {
+  width: 14rem;
+}
+
+#max-time {
+  width: 5rem;
+}
+
+.inline-label {
+  align-self: center;
+  margin-bottom: 0;
+}
+
+#total-words,
+#max-time {
+  font-family: inherit;
+  font-size: 0.95rem;
+  padding: 0.5rem;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+}
+
+#total-words:disabled,
+#max-time:disabled {
+  background: #e5e5e5;
+  cursor: not-allowed;
+}
+
 .controls {
   display: flex;
   gap: 0.5rem;
@@ -76,10 +119,15 @@ button:disabled {
   color: #444;
 }
 
+/* can be wider than the text, and scrolls if it is wider than the screen */
 #grid-container {
   margin-top: 1rem;
-  display: flex;
-  justify-content: center;
+  position: relative;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 95vw;
+  overflow-x: auto;
 }
 
 .grid {
@@ -119,4 +167,10 @@ button:disabled {
 /* a cell can be part of both a horizontal and a vertical word at once */
 .cell.horiz-word.vert-word {
   box-shadow: inset 0 3px 0 0 #dc2626, inset 3px 0 0 0 #2563eb;
+}
+
+footer {
+  margin-top: 2rem;
+  font-size: 0.8rem;
+  color: #555;
 }

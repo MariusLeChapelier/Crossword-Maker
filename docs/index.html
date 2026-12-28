@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Crossword Generator</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="container">
+    <h1>Crossword Generator</h1>
+
+    <label for="words">Words (comma-separated)</label>
+    <textarea id="words" rows="3" placeholder="PYTHON, GRID, CROSSWORD, CODE"></textarea>
+
+    <div class="option-controls">
+      <button id="separate-btn" class="toggle-btn" type="button" aria-pressed="true"
+              title="When on, words can't be side by side or end to end">Keep words apart: on</button>
+      <label for="max-time" class="inline-label">Max time (s)</label>
+      <input id="max-time" type="number" min="1" max="300" step="1" value="10" autocomplete="off"
+             title="It stops earlier if the grid doesn't improve anymore" />
+    </div>
+
+    <div class="option-controls">
+      <button id="random-btn" class="toggle-btn" type="button" aria-pressed="true">Random words: on</button>
+      <input id="total-words" type="number" min="1" max="100" step="1" value="100" autocomplete="off"
+             placeholder="Total number of words" aria-label="Total number of words" />
+    </div>
+
+    <div class="controls">
+      <button id="generate-btn" autocomplete="off" disabled>Generate</button>
+      <button id="export-btn" autocomplete="off" disabled>Export CSV</button>
+      <button id="clear-btn">Clear</button>
+    </div>
+
+    <p id="status">Loading the generator… (about 6 MB on the first visit)</p>
+
+    <div id="grid-container"></div>
+
+    <footer>
+      The random words come from <a href="http://www.lexique.org">Lexique 3.83</a>
+      by Boris New, Christophe Pallier and contributors, licensed under
+      <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
+      Changes: selection of 5,000 words, written in capital letters without accents.
+      <a href="words.txt">This list</a> is shared under the same licence.
+    </footer>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

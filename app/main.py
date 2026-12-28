@@ -1,9 +1,9 @@
 """
 FastAPI app serving both the JSON API and the static frontend.
-Run with: uvicorn main:app --reload
+Run from the root of the project with: uvicorn main:app --app-dir app --reload
 """
 
-from enum import Enum
+from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI
@@ -59,4 +59,4 @@ class NoCacheStaticFiles(StaticFiles):
 
 
 # Mounted last so it doesn't shadow the API routes above.
-app.mount("/", NoCacheStaticFiles(directory="static", html=True), name="static")
+app.mount("/", NoCacheStaticFiles(directory=Path(__file__).parent / "static", html=True), name="static")

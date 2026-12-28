@@ -12,6 +12,11 @@ import copy
 import itertools
 from unidecode import unidecode
 
+# folders of the project, so that the code works from any current folder
+PROJECT_FOLDER = Path(__file__).resolve().parent.parent
+LEXIQUE_PATH = PROJECT_FOLDER / "data" / "Lexique383.tsv"
+GRID_RESULT_FOLDER = PROJECT_FOLDER / "grid_result"
+
 # ---------------------------------------------------------------
 # PARAMETERS
 # ---------------------------------------------------------------
@@ -46,7 +51,7 @@ LETTER_VALUE_FOR_MAX_BONUS = 10
 
 
 ## WORDS LOADING
-def words_loading(file_path="Lexique383.tsv", nb_words=50) -> list[str]:
+def words_loading(file_path=LEXIQUE_PATH, nb_words=50) -> list[str]:
     lexique = pd.read_csv(file_path, sep="\t")
     words = lexique["ortho"].tolist()
     print(f"Loaded {len(words)} words")
@@ -59,7 +64,7 @@ def words_loading(file_path="Lexique383.tsv", nb_words=50) -> list[str]:
     return accentless_words[:nb_words]
 
 
-def pick_random_words(nb_words: int, excluded_words: list[str], file_path="Lexique383.tsv") -> list[str]:
+def pick_random_words(nb_words: int, excluded_words: list[str], file_path=LEXIQUE_PATH) -> list[str]:
     """Pick nb_words distinct random words from the lexique, none of them in excluded_words."""
     # keep_default_na=False : otherwise words like "null" are read as missing values
     ortho = pd.read_csv(file_path, sep="\t", usecols=["ortho"], keep_default_na=False)["ortho"]
@@ -1288,10 +1293,9 @@ def generate_crossword(
     grid.get_grid_stats()
 
     # save grid as csv
-    grid_save_path = "grid_result/"
-    Path(grid_save_path).mkdir(exist_ok=True)
+    GRID_RESULT_FOLDER.mkdir(exist_ok=True)
     df = pd.DataFrame(grid.grid)
     df = df.replace(" ", pd.NA).dropna(how="all").dropna(axis=1, how="all")
-    df.to_csv(f"{grid_save_path}{size_heuristic}_res.csv", index=False, header=False)
+    df.to_csv(GRID_RESULT_FOLDER / f"{size_heuristic}_res.csv", index=False, header=False)
     # return grid.grid
     return grid

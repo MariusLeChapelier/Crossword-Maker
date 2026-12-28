@@ -7,6 +7,7 @@ from abc import ABC
 from functools import partial
 import math
 from pathlib import Path
+import sys
 import time
 import pandas as pd
 import random
@@ -14,7 +15,9 @@ import copy
 import itertools
 from unidecode import unidecode
 
-from crossword_maker_light import LETTER_WEIGHT, make_best_growing_grid, make_improved_growing_grid, place_words_crosses_first, place_words_most_crosses
+# the web app folder, for crossword_maker_light.py
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
+from crossword_maker_light import GRID_RESULT_FOLDER, LETTER_WEIGHT, LEXIQUE_PATH, make_best_growing_grid, make_improved_growing_grid, place_words_crosses_first, place_words_most_crosses
 
 # nlp = spacy.load("fr_core_news_sm")
 # doc = nlp(sentences[0])
@@ -33,7 +36,7 @@ from crossword_maker_light import LETTER_WEIGHT, make_best_growing_grid, make_im
 # WORDS LOADING
 NB_WORDS = 120
 # NB_WORDS = 50
-lexique = pd.read_csv("Lexique383.tsv", sep="\t")
+lexique = pd.read_csv(LEXIQUE_PATH, sep="\t")
 words = lexique["ortho"].tolist()
 print(f"Loaded {len(words)} words")
 random.shuffle(words)
@@ -918,11 +921,10 @@ if METHOD == 9:
         best_grid_pre_heuristic[heuristic].get_grid_stats()
 
         # save grid as csv
-        grid_save_path = "grid_result/"
-        Path(grid_save_path).mkdir(exist_ok=True)
+        GRID_RESULT_FOLDER.mkdir(exist_ok=True)
         df = pd.DataFrame(best_grid_pre_heuristic[heuristic].grid)
         df = df.replace(" ", pd.NA).dropna(how="all").dropna(axis=1, how="all")
-        df.to_csv(f"{grid_save_path}{heuristic}_res.csv", index=False, header=False)
+        df.to_csv(GRID_RESULT_FOLDER / f"{heuristic}_res.csv", index=False, header=False)
 
 # for grid_res in Path("grid_result").iterdir():
 #     if not grid_res.is_file():

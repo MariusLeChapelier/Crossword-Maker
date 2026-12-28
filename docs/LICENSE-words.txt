@@ -1,0 +1,13 @@
+words.txt is a selection of 5,000 words from Lexique 3.83 (http://www.lexique.org),
+by Boris New, Christophe Pallier and contributors.
+
+Reference: New, Boris, Christophe Pallier, Marc Brysbaert, and Ludovic Ferrand. 2004.
+"Lexique 2: A New French Lexical Database."
+Behavior Research Methods, Instruments, & Computers 36 (3): 516-524.
+
+Changes: random selection of 5,000 words (some offensive ones removed), without the other columns,
+written in capital letters and without accents.
+
+Lexique and words.txt are licensed under the Creative Commons Attribution-ShareAlike 4.0
+International licence (CC BY-SA 4.0): https://creativecommons.org/licenses/by-sa/4.0/
+They are provided without any warranty.
