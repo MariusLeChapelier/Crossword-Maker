@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<!-- Test page, only on the redesign branch: shows the real page (../index.html) with the other styles tried for it. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Crossword Maker - styles</title>
+  <style>
+    body {
+      margin: 0;
+      font: 0.85rem "Segoe UI", Arial, sans-serif;
+    }
+
+    iframe {
+      display: block;
+      width: 100%;
+      height: 100vh;
+      border: none;
+    }
+
+    #style-picker {
+      position: fixed;
+      bottom: 1rem;
+      left: 1rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.2rem;
+      padding: 0.4rem 0.6rem 0.4rem 1rem;
+      color: #222;
+      background: #fff;
+      border: 1px solid #bbb;
+      border-radius: 1.5rem;
+      box-shadow: 0 8px 24px rgb(0 0 0 / 0.2);
+    }
+
+    /* the same width for all the names, so that the buttons don't move */
+    #style-name {
+      min-width: 4.8rem;
+      font-weight: 700;
+    }
+
+    button {
+      padding: 0.3rem 0.65rem;
+      color: inherit;
+      background: none;
+      border: none;
+      border-radius: 1rem;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background: #eee;
+    }
+
+    button[aria-pressed="true"] {
+      color: #fff;
+      background: #222;
+    }
+  </style>
+</head>
+<body>
+  <iframe id="page" title="Crossword Maker"></iframe>
+  <div id="style-picker"><span id="style-name"></span></div>
+
+  <script>
+    // "mix" is the style of the real page (theme.css), the others are in themes.css
+    const STYLES = {
+      muse: "Muse",
+      studio: "Studio",
+      sky: "Sky",
+      mix: "Mix",
+      books: "Books",
+      night: "Night",
+      scribble: "Scribble",
+      farm: "Farm",
+      clouds: "Clouds",
+    };
+    const page = document.getElementById("page");
+    const picker = document.getElementById("style-picker");
+    let current = localStorage.getItem("crossword-style");
+    if (!(current in STYLES)) current = "mix";
+
+    const buttons = Object.entries(STYLES).map(([style, name], i) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = String(i + 1);
+      button.title = name;
+      button.setAttribute("aria-label", name);
+      button.addEventListener("click", () => {
+        current = style;
+        localStorage.setItem("crossword-style", style);
+        update();
+      });
+      picker.appendChild(button);
+      return [style, button];
+    });
+
+    page.addEventListener("load", () => {
+      const link = page.contentDocument.createElement("link");
+      link.id = "test-themes";
+      link.rel = "stylesheet";
+      link.href = new URL(`themes.css?${Date.now()}`, location.href).href; // always the latest version
+      page.contentDocument.head.appendChild(link);
+      update();
+    });
+    page.src = "../index.html";
+
+    function update() {
+      const pageDocument = page.contentDocument;
+      pageDocument.documentElement.dataset.style = current;
+      pageDocument.querySelector('link[href^="theme.css"]').disabled = current !== "mix";
+      document.getElementById("style-name").textContent = STYLES[current];
+      for (const [style, button] of buttons) button.setAttribute("aria-pressed", String(style === current));
+    }
+  </script>
+</body>
+</html>

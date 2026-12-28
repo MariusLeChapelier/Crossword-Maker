@@ -1,0 +1,522 @@
+/* Other styles tried for the page, each one in light and dark. They replace theme.css in the test page. */
+@font-face {
+  font-family: "Instrument Serif";
+  src: url("../fonts/instrument-serif.woff2") format("woff2");
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "PT Mono";
+  src: url("fonts/pt-mono.woff2") format("woff2");
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Archivo";
+  src: url("../fonts/archivo.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("../fonts/ibm-plex-sans.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../fonts/jetbrains-mono.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Montserrat";
+  src: url("fonts/montserrat.woff2") format("woff2");
+  font-weight: 400 800;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Lora";
+  src: url("fonts/lora.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Inter";
+  src: url("../fonts/inter.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Fraunces";
+  src: url("fonts/fraunces.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Sigmar One";
+  src: url("fonts/sigmar-one.woff2") format("woff2");
+  font-display: swap;
+}
+
+/* ---------- 1. Muse: cream, sage and brown, with a large serif title and typewriter labels ---------- */
+[data-style="muse"] {
+  --font-title: "Instrument Serif", Georgia, serif;
+  --font-heading: "Instrument Serif", Georgia, serif;
+  --font-body: "PT Mono", ui-monospace, monospace;
+  --font-label: "PT Mono", ui-monospace, monospace;
+  --font-number: "PT Mono", ui-monospace, monospace;
+  --font-grid: "PT Mono", ui-monospace, monospace;
+  --title-spacing: -0.04em;
+  --heading-size: 1.9rem;
+  --heading-weight: 400;
+  --heading-spacing: -0.02em;
+  --label-case: uppercase;
+  --label-spacing: 0.04em;
+  --button-weight: 400;
+  --radius: 1.6rem;
+  --small-radius: 0.9rem;
+  --button-radius: 10rem;
+  --panel-gap: 0.8rem;
+  --panel-border: none;
+}
+
+[data-style="muse"] {
+  --page: #fffeed;
+  --card: #fffeed;
+  --panel: #dee6bf;
+  --panel-2: #d2deea;
+  --field: #fffeed;
+  --text: #533724;
+  --muted: #75563f;
+  --border: rgb(83 55 36 / 0.3);
+  --soft: rgb(255 254 237 / 0.7);
+  --accent: #533724;
+  --accent-text: #fffeed;
+  --primary: #533724;
+  --primary-text: #fffeed;
+  --link: #533724;
+}
+
+[data-style="muse"][data-theme="dark"] {
+  --page: #21160f;
+  --card: #2d1f16;
+  --panel: #39402a;
+  --panel-2: #2c3a48;
+  --field: #21160f;
+  --text: #fffeed;
+  --muted: #cfc3ae;
+  --border: rgb(255 254 237 / 0.25);
+  --soft: rgb(33 22 15 / 0.55);
+  --accent: #dee6bf;
+  --accent-text: #533724;
+  --primary: #faead9;
+  --primary-text: #533724;
+  --link: #dee6bf;
+}
+
+/* ---------- 2. Studio: off-white and ink with thin lines, wide capital titles and a teal accent ---------- */
+[data-style="studio"] {
+  --font-title: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --font-heading: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "IBM Plex Sans", "Segoe UI", Arial, sans-serif;
+  --font-label: "IBM Plex Sans", "Segoe UI", Arial, sans-serif;
+  --font-number: "JetBrains Mono", ui-monospace, monospace;
+  --font-grid: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --title-stretch: 125%;
+  --title-spacing: -0.02em;
+  --title-case: uppercase;
+  --heading-size: 1.05rem;
+  --heading-weight: 700;
+  --button-weight: 500;
+  --radius: 0.5rem;
+  --small-radius: 0.5rem;
+  --button-radius: 0.5rem;
+  --panel-gap: 0.6rem;
+  --panel-border: 1px solid var(--border);
+
+  --page: #faf9f7;
+  --card: #fefdfb;
+  --field: #faf9f7;
+  --text: #181818;
+  --muted: #5f646c;
+  --border: rgb(24 24 24 / 0.16);
+  --soft: #f1efeb;
+  --accent: #0d7c80;
+  --accent-text: #faf9f7;
+  --primary: #181818;
+  --primary-text: #faf9f7;
+  --link: #0d7c80;
+}
+
+[data-style="studio"][data-theme="dark"] {
+  --page: #090c14;
+  --card: #11141f;
+  --field: #090c14;
+  --text: #e9ebf2;
+  --muted: #9aa1b5;
+  --border: rgb(233 235 242 / 0.16);
+  --soft: #1c2030;
+  --accent: #6fd8e0;
+  --accent-text: #090c14;
+  --primary: #eaab54;
+  --primary-text: #1d1408;
+  --link: #6fd8e0;
+}
+
+/* ---------- 3. Sky: white rounded cards on light blue, with a friendly round font ---------- */
+[data-style="sky"] {
+  --font-title: "Montserrat", "Segoe UI", Arial, sans-serif;
+  --font-heading: "Montserrat", "Segoe UI", Arial, sans-serif;
+  --font-body: "Montserrat", "Segoe UI", Arial, sans-serif;
+  --font-label: "Montserrat", "Segoe UI", Arial, sans-serif;
+  --font-number: "Montserrat", "Segoe UI", Arial, sans-serif;
+  --font-grid: "Montserrat", "Segoe UI", Arial, sans-serif;
+  --title-spacing: -0.03em;
+  --heading-size: 1.25rem;
+  --heading-weight: 700;
+  --button-weight: 600;
+  --radius: 1.25rem;
+  --small-radius: 0.8rem;
+  --button-radius: 0.8rem;
+  --panel-gap: 1rem;
+  --panel-border: 1px solid transparent;
+  --panel-shadow: 0 6px 24px rgb(1 71 109 / 0.1);
+
+  --page: #e6eef5;
+  --card: #ffffff;
+  --field: #f6f9fc;
+  --text: #24333e;
+  --muted: #566b7a;
+  --border: #cbd8e3;
+  --soft: #e6eef5;
+  --accent: #0172ad;
+  --accent-text: #ffffff;
+  --primary: #0172ad;
+  --primary-text: #ffffff;
+  --link: #0172ad;
+}
+
+[data-style="sky"][data-theme="dark"] {
+  --panel-shadow: 0 6px 24px rgb(0 0 0 / 0.3);
+
+  --page: #13171f;
+  --card: #1c212c;
+  --field: #13171f;
+  --text: #e3e8ef;
+  --muted: #a0acbd;
+  --border: #38424f;
+  --soft: #2a3140;
+  --accent: #5cc3ff;
+  --accent-text: #0b1a26;
+  --primary: #5cc3ff;
+  --primary-text: #0b1a26;
+  --link: #5cc3ff;
+}
+
+/* ---------- 5. Books: ivory paper, orange accent and bookish titles, on shelves (bookselects.com) ---------- */
+[data-style="books"] {
+  --font-title: "Lora", Georgia, serif;
+  --font-heading: "Lora", Georgia, serif;
+  --font-body: "Inter", "Segoe UI", Arial, sans-serif;
+  --font-label: "Inter", "Segoe UI", Arial, sans-serif;
+  --font-number: "Inter", "Segoe UI", Arial, sans-serif;
+  --font-grid: "Lora", Georgia, serif;
+  --title-spacing: -0.03em;
+  --heading-size: 1.4rem;
+  --heading-weight: 600;
+  --button-weight: 600;
+  --radius: 0.45rem;
+  --small-radius: 0.45rem;
+  --button-radius: 0.3rem;
+  --panel-gap: 1.6rem;
+  --panel-border: none;
+  --panel-shadow: 0 0.4rem 0 var(--shelf), 0 1.3rem 1.1rem -0.6rem rgb(60 50 20 / 0.35);
+
+  --page: #fcfbf7;
+  --card: #fcfbf7;
+  --panel: #f3f1e7;
+  --shelf: #dcd9c6;
+  --field: #fcfbf7;
+  --text: #272a34;
+  --muted: #5e5f63;
+  --border: #d3d0be;
+  --soft: #eceade;
+  --accent: #b84c2b;
+  --accent-text: #ffffff;
+  --primary: #272a34;
+  --primary-text: #fcfbf7;
+  --link: #b84c2b;
+}
+
+[data-style="books"][data-theme="dark"] {
+  --page: #17181f;
+  --card: #272a34;
+  --panel: #272a34;
+  --shelf: #3d404c;
+  --field: #17181f;
+  --text: #fcfbf7;
+  --muted: #b9b7ab;
+  --border: #474a57;
+  --soft: #17181f;
+  --accent: #e88a6b;
+  --accent-text: #17181f;
+  --primary: #eceade;
+  --primary-text: #17181f;
+  --link: #e88a6b;
+}
+
+/* ---------- 6. Night: cream on black with a bright blue, and a title in two fonts (ggdesign.it) ---------- */
+[data-style="night"] {
+  --font-title: "Inter", "Segoe UI", Arial, sans-serif;
+  --font-heading: "Inter", "Segoe UI", Arial, sans-serif;
+  --font-body: "Inter", "Segoe UI", Arial, sans-serif;
+  --font-label: "Inter", "Segoe UI", Arial, sans-serif;
+  --font-number: "Inter", "Segoe UI", Arial, sans-serif;
+  --font-grid: "Inter", "Segoe UI", Arial, sans-serif;
+  --font-title-2: "Instrument Serif", Georgia, serif;
+  --title-weight: 600;
+  --title-2-weight: 400;
+  --title-spacing: -0.045em;
+  --heading-size: 1.35rem;
+  --heading-weight: 500;
+  --heading-spacing: -0.03em;
+  --button-weight: 500;
+  --radius: 1rem;
+  --small-radius: 0.75rem;
+  --button-radius: 15rem;
+  --panel-gap: 0.7rem;
+  --panel-border: 1px solid var(--border);
+
+  --page: #d8ccc1;
+  --card: #e6ddd4;
+  --field: #f1ebe5;
+  --text: #110e0e;
+  --muted: #51473f;
+  --border: rgb(17 14 14 / 0.25);
+  --soft: #d8ccc1;
+  --accent: #0163dc;
+  --accent-text: #ffffff;
+  --primary: #110e0e;
+  --primary-text: #d8ccc1;
+  --link: #003366;
+}
+
+[data-style="night"][data-theme="dark"] {
+  --page: #000000;
+  --card: #110e0e;
+  --field: #000000;
+  --text: #d8ccc1;
+  --muted: #a2978d;
+  --border: rgb(220 215 203 / 0.33);
+  --soft: #262120;
+  --accent: #0169e8;
+  --accent-text: #ffffff;
+  --primary: #d8ccc1;
+  --primary-text: #110e0e;
+  --link: #6fb0ff;
+}
+
+/* ---------- 7. Scribble: black ink on dotted paper, chunky title and hand-drawn frames (illustrations.run) ---------- */
+[data-style="scribble"] {
+  --font-title: "Sigmar One", "Arial Black", sans-serif;
+  --font-heading: "Sigmar One", "Arial Black", sans-serif;
+  --font-body: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --font-label: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --font-number: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --font-grid: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --title-weight: 400;
+  --title-spacing: -0.01em;
+  --heading-size: 1.3rem;
+  --heading-weight: 400;
+  --button-weight: 700;
+  --radius: 15rem 1rem 14rem 1rem / 1rem 14rem 1rem 15rem;
+  --small-radius: 0.6rem;
+  --button-radius: 7rem 0.8rem 6rem 0.8rem / 0.8rem 6rem 0.8rem 7rem;
+  --panel-gap: 1rem;
+  --panel-border: 2.5px solid var(--text);
+
+  --page: #fffbe6;
+  --dots: #e3dcb8;
+  --card: #fffdf3;
+  --field: #ffffff;
+  --text: #111111;
+  --muted: #4a4a4a;
+  --border: #111111;
+  --soft: #fffbe6;
+  --accent: #17c587;
+  --accent-text: #111111;
+  --primary: #111111;
+  --primary-text: #fffbe6;
+  --link: #111111;
+}
+
+[data-style="scribble"][data-theme="dark"] {
+  --page: #161616;
+  --dots: #3a3a34;
+  --card: #222222;
+  --field: #161616;
+  --text: #fffbe6;
+  --muted: #c4c0ae;
+  --border: #fffbe6;
+  --soft: #161616;
+  --accent: #17c587;
+  --accent-text: #111111;
+  --primary: #fffbe6;
+  --primary-text: #111111;
+  --link: #fffbe6;
+}
+
+[data-style="scribble"] body {
+  background: radial-gradient(var(--dots) 1.5px, transparent 2px) 0 0 / 20px 20px var(--page);
+}
+
+/* line drawn by hand under the title */
+[data-style="scribble"] h1::after {
+  content: "";
+  display: block;
+  width: min(20rem, 80%);
+  height: 1.1rem;
+  margin-top: 0.3rem;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 18' preserveAspectRatio='none'%3E%3Cpath d='M4 8C50 3 90 12 140 7S250 3 314 7C250 8 150 10 60 15' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E")
+    center / 100% 100% no-repeat;
+}
+
+/* ---------- 8. Farm: linen, sand and olive green, with a soft heavy serif title (farmandmanor.com) ---------- */
+[data-style="farm"] {
+  --font-title: "Fraunces", Georgia, serif;
+  --font-heading: "Fraunces", Georgia, serif;
+  --font-body: "Inter", "Segoe UI", Arial, sans-serif;
+  --font-label: "Inter", "Segoe UI", Arial, sans-serif;
+  --font-number: "Inter", "Segoe UI", Arial, sans-serif;
+  --font-grid: "Fraunces", Georgia, serif;
+  --title-spacing: -0.036em;
+  --heading-size: 1.5rem;
+  --heading-weight: 600;
+  --heading-spacing: -0.03em;
+  --button-weight: 500;
+  --radius: 1rem;
+  --small-radius: 0.6rem;
+  --button-radius: 2rem;
+  --panel-gap: 0.7rem;
+  --panel-border: none;
+
+  --page: #f9f4e9;
+  --card: #f9f4e9;
+  --panel: #e5e2bd;
+  --panel-2: #f1ecdb;
+  --field: #f9f4e9;
+  --text: #222614;
+  --muted: #515a38;
+  --border: rgb(34 38 20 / 0.25);
+  --soft: rgb(249 244 233 / 0.75);
+  --accent: #3b4126;
+  --accent-text: #f9f4e9;
+  --primary: #3b1a11;
+  --primary-text: #f9f4e9;
+  --link: #3b1a11;
+}
+
+[data-style="farm"][data-theme="dark"] {
+  --page: #002c1d;
+  --card: #0b3d2b;
+  --panel: #0b3d2b;
+  --panel-2: #3b1a11;
+  --field: #002c1d;
+  --text: #f1ecdb;
+  --muted: #c1d5ab;
+  --border: rgb(241 236 219 / 0.25);
+  --soft: rgb(0 0 0 / 0.3);
+  --accent: #e5e2bd;
+  --accent-text: #222614;
+  --primary: #e5e2bd;
+  --primary-text: #222614;
+  --link: #e5e2bd;
+}
+
+/* ---------- 9. Clouds: lilac and pale yellow with thin black lines, above a sea of clouds (getserva.com) ---------- */
+[data-style="clouds"] {
+  --font-title: "Inter", "Segoe UI", Arial, sans-serif;
+  --font-heading: "Inter", "Segoe UI", Arial, sans-serif;
+  --font-body: "Inter", "Segoe UI", Arial, sans-serif;
+  --font-label: "Inter", "Segoe UI", Arial, sans-serif;
+  --font-number: "Inter", "Segoe UI", Arial, sans-serif;
+  --font-grid: "Inter", "Segoe UI", Arial, sans-serif;
+  --font-title-2: "Instrument Serif", Georgia, serif;
+  --title-weight: 700;
+  --title-2-weight: 400;
+  --title-spacing: -0.045em;
+  --heading-size: 1.2rem;
+  --heading-weight: 600;
+  --heading-spacing: -0.02em;
+  --button-weight: 600;
+  --radius: 0.75rem;
+  --small-radius: 0.6rem;
+  --button-radius: 10rem;
+  --panel-gap: 0.7rem;
+  --panel-border: 1px solid var(--border);
+  --primary-border: #000000;
+
+  --page: #faf9f5;
+  --card: #ffffff;
+  --panel: #e2ddf8;
+  --panel-2: #f6edff;
+  --field: #ffffff;
+  --text: #000000;
+  --muted: #505050;
+  --border: #000000;
+  --soft: #faf9f5;
+  --accent: #000000;
+  --accent-text: #fcfda8;
+  --primary: #fcfda8;
+  --primary-text: #000000;
+  --link: #000000;
+  --cloud: #d3cdf0;
+}
+
+[data-style="clouds"][data-theme="dark"] {
+  --page: #16131f;
+  --card: #221d31;
+  --panel: #2d2643;
+  --panel-2: #221d31;
+  --field: #16131f;
+  --text: #f6edff;
+  --muted: #bdb3d0;
+  --border: #6c6189;
+  --soft: #16131f;
+  --accent: #fcfda8;
+  --accent-text: #16131f;
+  --primary: #fcfda8;
+  --primary-text: #16131f;
+  --link: #e2ddf8;
+  --cloud: #2d2643;
+}
+
+/* two rows of round clouds at the bottom of the page */
+[data-style="clouds"] body {
+  position: relative;
+  min-height: 100vh;
+  padding-bottom: 11rem;
+}
+
+[data-style="clouds"] body::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  z-index: -1;
+  height: 8rem;
+  background:
+    radial-gradient(circle at 50% 100%, var(--cloud) 68px, var(--border) 69px 70px, transparent 71px) 0 100% / 130px 100%
+      repeat-x,
+    radial-gradient(circle at 50% 100%, var(--cloud) 108px, var(--border) 109px 110px, transparent 111px) 40px 100% / 190px
+      100% repeat-x;
+}
