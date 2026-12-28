@@ -37,6 +37,9 @@ French words, also used for the random words.
 
 The grid can be saved as a PNG image or a PDF file, as a puzzle or with its solution, with or without the definitions.
 
+You can change the colors of the grid, or put an image behind it, visible through the empty cells. The image stays in
+your browser. The page is in English or French, with a light and a dark mode.
+
 ## Run it on your computer
 
 ```
@@ -54,6 +57,9 @@ python -m http.server 8010 --directory docs
 ```
 
 Then open http://127.0.0.1:8010.
+
+When you change a file of `docs/`, also change the version (`?v=2` for example) everywhere in `docs/index.html`, so that browsers
+don't keep the old files.
 
 ## Folders
 

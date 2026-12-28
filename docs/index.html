@@ -4,67 +4,113 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Crossword Generator</title>
-  <link rel="stylesheet" href="style.css" />
+  <script>
+    // before the page is drawn, so that it doesn't flash in the wrong mode
+    let theme = null;
+    try {
+      theme = localStorage.getItem("crossword-theme");
+    } catch {}
+    theme ??= matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    document.documentElement.dataset.theme = theme;
+  </script>
+  <!-- Change the version everywhere in this file when a file changes: otherwise, browsers can mix old and new files. -->
+  <link rel="stylesheet" href="style.css?v=3" />
+  <script type="importmap">
+    {
+      "imports": {
+        "./appearance.js": "./appearance.js?v=3",
+        "./drawing.js": "./drawing.js?v=3",
+        "./i18n.js": "./i18n.js?v=3",
+        "./pdf.js": "./pdf.js?v=3",
+        "./settings.js": "./settings.js?v=3",
+        "./words.js": "./words.js?v=3"
+      }
+    }
+  </script>
 </head>
 <body>
   <main class="container">
-    <h1>Crossword Generator</h1>
+    <header>
+      <h1 data-i18n="title">Crossword Generator</h1>
+      <div class="switch" role="group" data-i18n-label="language">
+        <button id="en-btn" type="button" lang="en" title="English">EN</button>
+        <button id="fr-btn" type="button" lang="fr" title="Français">FR</button>
+      </div>
+      <button id="theme-btn" class="secondary-btn" type="button">Dark mode</button>
+    </header>
 
-    <label for="words">Words: one per line, with a definition if you want</label>
+    <label for="words" data-i18n="wordsLabel">Words: one per line, with a definition if you want</label>
     <textarea id="words" rows="6" placeholder="chat : animal qui miaule
 soleil : il se lève à l'est
 grille"></textarea>
     <div class="option-controls">
-      <button id="import-btn" type="button"
-              title="One word per line, or a table with the words in the first column and the definitions in the second one">Import TXT / CSV</button>
+      <button id="import-btn" type="button" data-i18n="import" data-i18n-title="importHelp">Import TXT / CSV</button>
       <input id="import-file" type="file" accept=".txt,.csv,text/plain,text/csv" hidden />
     </div>
 
     <div class="option-controls">
       <button id="separate-btn" class="toggle-btn" type="button" aria-pressed="true"
-              title="When on, words can't be side by side or end to end">Keep words apart: on</button>
-      <label for="max-time" class="inline-label">Time (s)</label>
+              data-i18n-title="keepApartHelp">Keep words apart: on</button>
+      <label for="max-time" class="inline-label" data-i18n="time">Time (s)</label>
       <input id="max-time" type="number" min="1" max="300" step="1" value="10" autocomplete="off"
-             title="A longer search gives better grids. You can stop it at any time" />
+             data-i18n-title="timeHelp" />
     </div>
 
     <div class="option-controls">
       <button id="random-btn" class="toggle-btn" type="button" aria-pressed="true">Random words: on</button>
       <input id="total-words" type="number" min="1" max="100" step="1" value="100" autocomplete="off"
-             placeholder="Total number of words" aria-label="Total number of words" />
+             data-i18n-title="totalWords" data-i18n-label="totalWords" />
     </div>
 
     <div class="controls">
-      <button id="generate-btn" autocomplete="off" disabled>Generate</button>
-      <button id="stop-btn" autocomplete="off" disabled>Stop</button>
-      <button id="clear-btn">Clear</button>
+      <button id="generate-btn" autocomplete="off" disabled data-i18n="generate">Generate</button>
+      <button id="stop-btn" autocomplete="off" disabled data-i18n="stop">Stop</button>
+      <button id="clear-btn" class="secondary-btn" data-i18n="clear">Clear</button>
     </div>
 
     <p id="status">Loading…</p>
 
-    <div id="result-controls" class="controls" hidden>
-      <div class="switch" role="group" aria-label="What to show">
-        <button id="puzzle-btn" type="button" aria-pressed="false">Puzzle</button>
-        <button id="solution-btn" type="button" aria-pressed="true">Solution</button>
+    <div id="result-controls" hidden>
+      <div class="controls">
+        <div class="switch" role="group" data-i18n-label="whatToShow">
+          <button id="puzzle-btn" type="button" aria-pressed="false" data-i18n="puzzle">Puzzle</button>
+          <button id="solution-btn" type="button" aria-pressed="true" data-i18n="solution">Solution</button>
+        </div>
+        <button id="definitions-btn" class="toggle-btn" type="button" aria-pressed="true">Definitions: on</button>
+        <button id="image-btn" type="button" data-i18n="saveImage" data-i18n-title="saveImageHelp">Save image</button>
+        <button id="pdf-btn" type="button" data-i18n="savePdf" data-i18n-title="savePdfHelp">Save PDF</button>
+        <button id="export-btn" type="button" data-i18n="exportCsv" data-i18n-title="exportCsvHelp">Export CSV</button>
       </div>
-      <button id="definitions-btn" class="toggle-btn" type="button" aria-pressed="true">Definitions: on</button>
-      <button id="image-btn" type="button" title="Saves what is shown below">Save image</button>
-      <button id="pdf-btn" type="button" title="Saves what is shown below, on A4 pages">Save PDF</button>
-      <button id="export-btn" type="button" title="The letters of the solution">Export CSV</button>
+
+      <details id="appearance">
+        <summary data-i18n="appearance">Colors and background</summary>
+        <div class="controls">
+          <label class="color-label"><input id="color-across" type="color" /> <span data-i18n="colorAcross">Across</span></label>
+          <label class="color-label"><input id="color-down" type="color" /> <span data-i18n="colorDown">Down</span></label>
+          <label class="color-label"><input id="color-both" type="color" /> <span data-i18n="colorBoth">Both</span></label>
+          <button id="auto-both-btn" class="toggle-btn" type="button" aria-pressed="false" data-i18n-title="autoBothHelp">Automatic “Both”: off</button>
+          <label class="color-label"><input id="color-filled" type="color" /> <span data-i18n="colorFilled">Letter cells</span></label>
+          <label class="color-label"><input id="color-empty" type="color" /> <span data-i18n="colorEmpty">Empty cells</span></label>
+          <button id="reset-colors-btn" class="secondary-btn" type="button" data-i18n="resetColors">Reset colors</button>
+        </div>
+        <div class="controls">
+          <span class="inline-label" data-i18n="emptyCells">Empty cells</span>
+          <div class="switch" role="group" data-i18n-label="emptyCells">
+            <button id="empty-color-btn" type="button" aria-pressed="true" data-i18n="plainColor">Color</button>
+            <button id="empty-image-btn" type="button" aria-pressed="false" data-i18n="backgroundImage">Image</button>
+          </div>
+          <button id="change-image-btn" type="button" hidden data-i18n="changeImage">Change image</button>
+          <input id="background-file" type="file" accept="image/*" hidden />
+        </div>
+      </details>
     </div>
 
     <div id="grid-container"></div>
     <div id="definitions"></div>
 
-    <footer>
-      The random words come from <a href="http://www.lexique.org">Lexique 3.83</a>
-      by Boris New, Christophe Pallier and contributors, licensed under
-      <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
-      Changes: selection of 5,000 words, with added definitions.
-      <a href="definitions.txt">This list</a> is shared under the same licence.
-    </footer>
+    <footer id="credits"></footer>
   </main>
 
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js?v=3"></script>
 </body>
 </html>

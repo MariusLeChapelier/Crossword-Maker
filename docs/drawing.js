@@ -1,8 +1,13 @@
 // Draws a crossword as an image (PNG) or as pages to print (PDF).
+// appearance is { colors: { across, down, both, filled, empty }, image }, with an image to draw behind the grid, or null.
 // A crossword is { rows, words: [{ word, definition, col, row, orientation }] }.
+import { t } from "./i18n.js";
 import { PdfDocument } from "./pdf.js";
 
-const COLORS = { across: "#dc2626", down: "#2563eb", empty: "#1a1a1a", filled: "#ffffff", line: "#cccccc", text: "#1a1a1a" };
+const LINE_COLOR = "#cccccc";
+const DARK_TEXT = "#1a1a1a";
+const LIGHT_TEXT = "#ffffff";
+const MAX_IMAGE_SIZE = 2000; // pixels, for the image behind the grid
 const LINE_HEIGHT = 1.4; // times the size of the text
 
 const IMAGE = { margin: 40, cell: 40, minWidth: 800, textSize: 18, columnWidth: 400, columnGap: 30 };
@@ -10,15 +15,19 @@ const PAGE = { margin: 36, maxCell: 28, textSize: 10, nbColumns: 2, columnGap: 2
 
 /**
  * Give a number to each cell where a word starts, from left to right and top to bottom.
- * Returns the number of the cells ("row,col" -> number), and the words across and down in the order of their numbers.
+ * Returns the numbers of the cells ("row,col" -> { number, direction }), and the words across and down in the order of
+ * their numbers. The direction of a number is "across", "down", or "both" if two words start in the cell.
  */
 export function numberWords(words) {
   const sorted = [...words].sort((a, b) => a.row - b.row || a.col - b.col);
   const numbers = new Map();
-  for (const { row, col } of sorted) {
-    if (!numbers.has(`${row},${col}`)) numbers.set(`${row},${col}`, numbers.size + 1);
+  for (const { row, col, orientation } of sorted) {
+    const key = `${row},${col}`;
+    const direction = orientation === 0 ? "across" : "down";
+    if (!numbers.has(key)) numbers.set(key, { number: numbers.size + 1, direction });
+    else if (numbers.get(key).direction !== direction) numbers.get(key).direction = "both";
   }
-  const numbered = sorted.map((word) => ({ ...word, number: numbers.get(`${word.row},${word.col}`) }));
+  const numbered = sorted.map((word) => ({ ...word, ...numbers.get(`${word.row},${word.col}`) }));
   return {
     numbers,
     across: numbered.filter((word) => word.orientation === 0),
@@ -39,12 +48,21 @@ export function getWordCells(words) {
 
 /** Text after the number of a word. The puzzle must not show the word itself. */
 export function describeWord({ word, definition }, isSolution) {
-  if (isSolution) return definition ? `${word} : ${definition}` : word;
-  return definition || `(${word.length} letters)`;
+  if (isSolution) return definition ? `${word}${t("colon")}${definition}` : word;
+  return definition || t("letters", { count: word.length });
+}
+
+/** Dark or light text, depending on what is easier to read on this color (contrast ratio of the WCAG). */
+export function getTextColor(background) {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const value = parseInt(background.slice(i, i + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.19 ? DARK_TEXT : LIGHT_TEXT;
 }
 
 /** Image of the crossword, in a canvas. */
-export function drawImage(crossword, { isSolution, hasDefinitions }) {
+export function drawImage(crossword, { isSolution, hasDefinitions, appearance }) {
   const { margin, cell, minWidth, textSize, columnWidth, columnGap } = IMAGE;
   const nbCols = crossword.rows[0].length;
   const gridHeight = crossword.rows.length * cell;
@@ -68,22 +86,25 @@ export function drawImage(crossword, { isSolution, hasDefinitions }) {
       ctx.fillStyle = color;
       ctx.fillRect(x, y, w, h);
     },
-    text(text, x, y, size, isBold) {
-      ctx.fillStyle = COLORS.text;
+    image(image, x, y, w, h) {
+      ctx.drawImage(image, x, y, w, h);
+    },
+    text(text, x, y, size, isBold, color) {
+      ctx.fillStyle = color;
       ctx.font = getFont(size, isBold);
       ctx.fillText(text, x, y);
     },
   };
   pen.rect(0, 0, canvas.width, canvas.height, "#ffffff");
-  drawGrid(pen, crossword, isSolution, margin + (width - nbCols * cell) / 2, margin, cell);
+  drawGrid(pen, crossword, isSolution, appearance, margin + (width - nbCols * cell) / 2, margin, cell);
   columns.forEach((lines, i) => {
-    drawLines(pen, lines, margin + i * (textWidth + columnGap), 1.5 * margin + gridHeight, textSize);
+    drawLines(pen, lines, margin + i * (textWidth + columnGap), 1.5 * margin + gridHeight, textSize, appearance.colors);
   });
   return canvas;
 }
 
 /** PDF file (A4) with the grid as large as possible on the first page, then the definitions. */
-export function drawPdf(crossword, { isSolution, hasDefinitions }) {
+export function drawPdf(crossword, { isSolution, hasDefinitions, appearance }) {
   const { margin, maxCell, textSize, nbColumns, columnGap, minTextHeight } = PAGE;
   const nbRows = crossword.rows.length;
   const nbCols = crossword.rows[0].length;
@@ -94,7 +115,7 @@ export function drawPdf(crossword, { isSolution, hasDefinitions }) {
 
   const pdf = new PdfDocument(pageWidth, pageHeight);
   pdf.addPage();
-  drawGrid(pdf, crossword, isSolution, margin + (width - nbCols * cell) / 2, margin, cell);
+  drawGrid(pdf, crossword, isSolution, appearance, margin + (width - nbCols * cell) / 2, margin, cell);
   if (!hasDefinitions) return pdf.toBlob();
 
   // the definitions start under the grid if there is enough space
@@ -109,12 +130,12 @@ export function drawPdf(crossword, { isSolution, hasDefinitions }) {
   // one column across and one down on each page, or both columns if there is only one direction
   const nbColumnsPerSection = nbColumns / sections.length;
   const pages = [];
-  sections.forEach(({ title, lines }, idSection) => {
+  sections.forEach(({ title, direction, lines }, idSection) => {
     let nbDone = 0;
     for (let i = 0; nbDone < lines.length; i++) {
       const idPage = Math.floor(i / nbColumnsPerSection);
       const nbLines = Math.floor(getHeight(idPage) / lineHeight) - 1; // without the title
-      const column = [{ text: title, isTitle: true }, ...lines.slice(nbDone, nbDone + nbLines)];
+      const column = [{ text: title, direction, isTitle: true }, ...lines.slice(nbDone, nbDone + nbLines)];
       (pages[idPage] ??= []).push({ column, idColumn: idSection + (i % nbColumnsPerSection) });
       nbDone += nbLines;
     }
@@ -123,51 +144,82 @@ export function drawPdf(crossword, { isSolution, hasDefinitions }) {
     if (idPage > 0) pdf.addPage();
     const top = pageHeight - margin - getHeight(idPage);
     for (const { column, idColumn } of columns) {
-      drawLines(pdf, column, margin + idColumn * (textWidth + columnGap), top, textSize);
+      drawLines(pdf, column, margin + idColumn * (textWidth + columnGap), top, textSize, appearance.colors);
     }
   });
   return pdf.toBlob();
 }
 
-function drawGrid(pen, { rows, words }, isSolution, left, top, cell) {
+function drawGrid(pen, { rows, words }, isSolution, { colors, image }, left, top, cell) {
   const { numbers } = numberWords(words);
   const [acrossCells, downCells] = getWordCells(words);
+  const letterColor = getTextColor(colors.filled);
   const gap = cell * 0.05;
   const mark = cell * 0.08;
-  pen.rect(left, top, rows[0].length * cell, rows.length * cell, COLORS.line);
+  const width = rows[0].length * cell;
+  const height = rows.length * cell;
+  if (image) pen.image(cropImage(image, width / height, colors.empty), left, top, width, height);
+  else pen.rect(left, top, width, height, LINE_COLOR);
   rows.forEach((row, r) => {
     [...row].forEach((letter, c) => {
       const x = left + c * cell + gap / 2;
       const y = top + r * cell + gap / 2;
       const size = cell - gap;
       const key = `${r},${c}`;
-      pen.rect(x, y, size, size, letter === " " ? COLORS.empty : COLORS.filled);
-      if (letter === " ") return;
-      if (downCells.has(key)) pen.rect(x, y, mark, size, COLORS.down);
-      if (acrossCells.has(key)) pen.rect(x, y, size, mark, COLORS.across);
-      if (numbers.has(key)) pen.text(String(numbers.get(key)), x + cell * 0.12, y + cell * 0.36, cell * 0.28, false);
+      if (letter === " ") {
+        if (!image) pen.rect(x, y, size, size, colors.empty);
+        return;
+      }
+      if (image) pen.rect(x - gap, y - gap, size + 2 * gap, size + 2 * gap, LINE_COLOR);
+      pen.rect(x, y, size, size, colors.filled);
+      if (downCells.has(key)) pen.rect(x, y, mark, size, colors.down);
+      if (acrossCells.has(key)) pen.rect(x, y, size, mark, colors.across);
+      if (numbers.has(key)) {
+        const { number, direction } = numbers.get(key);
+        pen.text(String(number), x + cell * 0.12, y + cell * 0.36, cell * 0.28, true, colors[direction]);
+      }
       if (isSolution) {
         const letterSize = cell * 0.52;
-        pen.text(letter, x + (size - measureText(letter, letterSize, true)) / 2, y + cell * 0.8, letterSize, true);
+        const letterX = x + (size - measureText(letter, letterSize, true)) / 2;
+        pen.text(letter, letterX, y + cell * 0.8, letterSize, true, letterColor);
       }
     });
   });
 }
 
+/** Middle of the image, with the shape of the grid (like "background-size: cover" on the page). */
+function cropImage(image, ratio, backgroundColor) {
+  const { naturalWidth, naturalHeight } = image;
+  const width = Math.min(naturalWidth, naturalHeight * ratio);
+  const height = width / ratio;
+  const scale = Math.min(1, MAX_IMAGE_SIZE / Math.max(width, height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = backgroundColor; // visible if the image is transparent
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const [x, y] = [(naturalWidth - width) / 2, (naturalHeight - height) / 2];
+  ctx.drawImage(image, x, y, width, height, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
 // ---------- Definitions ----------
-/** Lines of the definitions across and down: [{ title, lines }], without the empty sections. */
+/** Lines of the definitions across and down: [{ title, direction, lines }], without the empty sections. */
 function getSections({ words }, isSolution, width, size) {
   const { across, down } = numberWords(words);
   const indent = size * 2.2; // the text is aligned after the numbers
-  return [["Across", across], ["Down", down]]
+  return [["across", across], ["down", down]]
     .filter(([, sectionWords]) => sectionWords.length > 0)
-    .map(([title, sectionWords]) => ({
-      title,
+    .map(([direction, sectionWords]) => ({
+      title: t(direction),
+      direction,
       lines: sectionWords.flatMap((word) =>
         wrapText(describeWord(word, isSolution), width - indent, size).map((text, i) => ({
           text,
           indent,
           number: i === 0 ? `${word.number}.` : "",
+          direction: word.direction,
         }))
       ),
     }));
@@ -196,20 +248,20 @@ function shareColumns(sections, nbColumns) {
   const countColumns = (nbLines) => sections.reduce((sum, { lines }) => sum + Math.ceil(lines.length / nbLines), 0);
   let nbLines = 1;
   while (countColumns(nbLines) > nbColumns) nbLines++;
-  return sections.flatMap(({ title, lines }) => {
+  return sections.flatMap(({ title, direction, lines }) => {
     const columns = [];
     for (let i = 0; i < lines.length; i += nbLines) {
-      columns.push([{ text: i === 0 ? title : "", isTitle: true }, ...lines.slice(i, i + nbLines)]);
+      columns.push([{ text: i === 0 ? title : "", direction, isTitle: true }, ...lines.slice(i, i + nbLines)]);
     }
     return columns;
   });
 }
 
-function drawLines(pen, lines, left, top, size) {
-  lines.forEach(({ text, number, indent = 0, isTitle }, i) => {
+function drawLines(pen, lines, left, top, size, colors) {
+  lines.forEach(({ text, number, direction, indent = 0, isTitle }, i) => {
     const y = top + i * size * LINE_HEIGHT + size;
-    if (number) pen.text(number, left, y, size, true);
-    pen.text(text, left + indent, y, size, Boolean(isTitle));
+    if (number) pen.text(number, left, y, size, true, colors[direction]);
+    pen.text(text, left + indent, y, size, Boolean(isTitle), isTitle ? colors[direction] : DARK_TEXT);
   });
 }
 

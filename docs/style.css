@@ -1,11 +1,48 @@
+/* colors of the page; the colors of the grid (--across, --down...) are set in appearance.js */
+:root {
+  color-scheme: light;
+  --page: #f4f4f5;
+  --text: #1a1a1a;
+  --muted-text: #555;
+  --field: white;
+  --disabled-field: #e5e5e5;
+  --border: #ccc;
+  --grid-line: #ccc;
+  --grid-border: #333;
+  --switch: #d4d4d8;
+  --switch-hover: #a1a1aa;
+  --switch-on: #1a1a1a;
+  --switch-on-text: white;
+  --disabled-btn: #a3a3a3;
+  --link: #2563eb;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #18181b;
+  --text: #f4f4f5;
+  --muted-text: #a1a1aa;
+  --field: #27272a;
+  --disabled-field: #3f3f46;
+  --border: #52525b;
+  --grid-line: #71717a;
+  --grid-border: #a1a1aa;
+  --switch: #3f3f46;
+  --switch-hover: #52525b;
+  --switch-on: #f4f4f5;
+  --switch-on-text: #1a1a1a;
+  --disabled-btn: #52525b;
+  --link: #93c5fd;
+}
+
 * {
   box-sizing: border-box;
 }
 
 body {
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  background: #f4f4f5;
-  color: #1a1a1a;
+  background: var(--page);
+  color: var(--text);
   margin: 0;
   padding: 2rem 1rem;
 }
@@ -15,16 +52,29 @@ body {
   margin: 0 auto;
 }
 
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
 h1 {
   font-size: 1.5rem;
-  margin-bottom: 1rem;
+  margin: 0;
+  flex: 1 1 auto;
+}
+
+a {
+  color: var(--link);
 }
 
 label {
   display: block;
   font-size: 0.9rem;
   margin-bottom: 0.25rem;
-  color: #555;
+  color: var(--muted-text);
 }
 
 textarea {
@@ -32,7 +82,9 @@ textarea {
   font-family: inherit;
   font-size: 1rem;
   padding: 0.5rem;
-  border: 1px solid #ccc;
+  color: inherit;
+  background: var(--field);
+  border: 1px solid var(--border);
   border-radius: 6px;
   resize: vertical;
 }
@@ -63,6 +115,8 @@ textarea {
 .inline-label {
   align-self: center;
   margin-bottom: 0;
+  font-size: 0.9rem;
+  color: var(--muted-text);
 }
 
 #total-words,
@@ -70,13 +124,15 @@ textarea {
   font-family: inherit;
   font-size: 0.95rem;
   padding: 0.5rem;
-  border: 1px solid #ccc;
+  color: inherit;
+  background: var(--field);
+  border: 1px solid var(--border);
   border-radius: 6px;
 }
 
 #total-words:disabled,
 #max-time:disabled {
-  background: #e5e5e5;
+  background: var(--disabled-field);
   cursor: not-allowed;
 }
 
@@ -102,7 +158,7 @@ button:hover:not(:disabled) {
 }
 
 button:disabled {
-  background: #a3a3a3;
+  background: var(--disabled-btn);
   cursor: not-allowed;
 }
 
@@ -115,17 +171,17 @@ button:disabled {
 }
 
 .switch button {
-  background: #d4d4d8;
-  color: #1a1a1a;
+  background: var(--switch);
+  color: var(--text);
 }
 
 .switch button:hover {
-  background: #a1a1aa;
+  background: var(--switch-hover);
 }
 
 .switch button[aria-pressed="true"] {
-  background: #1a1a1a;
-  color: white;
+  background: var(--switch-on);
+  color: var(--switch-on-text);
 }
 
 .switch button:first-child {
@@ -136,18 +192,40 @@ button:disabled {
   border-radius: 0 6px 6px 0;
 }
 
-#clear-btn {
+.secondary-btn {
   background: #6b7280;
 }
 
-#clear-btn:hover {
+.secondary-btn:hover:not(:disabled) {
   background: #4b5563;
+}
+
+#appearance summary {
+  cursor: pointer;
+}
+
+.color-label {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0 0.5rem 0 0;
+}
+
+.color-label input:disabled {
+  cursor: not-allowed;
+}
+
+.color-label input {
+  width: 2.2rem;
+  height: 2rem;
+  padding: 0.1rem;
+  cursor: pointer;
 }
 
 #status {
   min-height: 1.2rem;
   font-size: 0.9rem;
-  color: #444;
+  color: var(--muted-text);
 }
 
 /* can be wider than the text, and scrolls if it is wider than the screen */
@@ -164,8 +242,8 @@ button:disabled {
 .grid {
   display: grid;
   gap: 2px;
-  background: #ccc;
-  border: 2px solid #333;
+  background: var(--grid-line);
+  border: 2px solid var(--grid-border);
   width: fit-content;
 }
 
@@ -185,7 +263,7 @@ button:disabled {
   top: 3px;
   left: 4px;
   font-size: 0.5rem;
-  font-weight: 400;
+  font-weight: 600;
   line-height: 1;
 }
 
@@ -195,24 +273,64 @@ button:disabled {
 }
 
 .cell.filled {
-  background: white;
+  background: var(--filled);
+  color: var(--letter);
 }
 
 .cell.empty {
-  background: #1a1a1a;
+  background: var(--empty);
+}
+
+/* the image fills the whole grid, and is visible through the empty cells */
+.has-grid-image .grid {
+  background: var(--empty) var(--grid-image) center / cover;
+}
+
+.has-grid-image .cell.empty {
+  background: none;
+}
+
+.has-grid-image .cell.filled {
+  outline: 2px solid var(--grid-line);
 }
 
 .cell.horiz-word {
-  box-shadow: inset 0 3px 0 0 #dc2626;
+  box-shadow: inset 0 3px 0 0 var(--across);
 }
 
 .cell.vert-word {
-  box-shadow: inset 3px 0 0 0 #2563eb;
+  box-shadow: inset 3px 0 0 0 var(--down);
 }
 
 /* a cell can be part of both a horizontal and a vertical word at once */
 .cell.horiz-word.vert-word {
-  box-shadow: inset 0 3px 0 0 #dc2626, inset 3px 0 0 0 #2563eb;
+  box-shadow: inset 0 3px 0 0 var(--across), inset 3px 0 0 0 var(--down);
+}
+
+/* numbers of the words, and titles of the definitions */
+.number-across {
+  color: var(--across);
+}
+
+.number-down {
+  color: var(--down);
+}
+
+.number-both {
+  color: var(--both);
+}
+
+/* lighter in the definitions, to be readable on a dark page */
+[data-theme="dark"] #definitions .number-across {
+  color: color-mix(in srgb, var(--across) 60%, white);
+}
+
+[data-theme="dark"] #definitions .number-down {
+  color: color-mix(in srgb, var(--down) 60%, white);
+}
+
+[data-theme="dark"] #definitions .number-both {
+  color: color-mix(in srgb, var(--both) 60%, white);
 }
 
 /* Across and Down side by side, or one under the other on a small screen */
@@ -248,5 +366,5 @@ button:disabled {
 footer {
   margin-top: 2rem;
   font-size: 0.8rem;
-  color: #555;
+  color: var(--muted-text);
 }
