@@ -2,6 +2,7 @@ const MAX_WORDS = 100;
 
 const byId = (id) => document.getElementById(id);
 const generateBtn = byId("generate-btn");
+const stopBtn = byId("stop-btn");
 const exportBtn = byId("export-btn");
 const separateBtn = byId("separate-btn");
 const randomBtn = byId("random-btn");
@@ -12,49 +13,83 @@ const statusEl = byId("status");
 const gridContainer = byId("grid-container");
 
 let lastRows = null; // most recent grid, for the CSV export
-let nbRequestedWords = 0;
+let search = null; // { startTime, maxTime, timer, summary } of the current search
 let randomWords = [];
 
 // ---------- Loading ----------
-const worker = new Worker("worker.js", { type: "module" });
-const randomWordsLoaded = fetch("words.txt")
+let worker = null;
+startWorker();
+fetch("words.txt")
   .then((response) => {
     if (!response.ok) throw new Error(`words.txt: ${response.status}`);
     return response.text();
   })
   .then((text) => {
     randomWords = text.split("\n").map((w) => w.trim()).filter(Boolean);
+    statusEl.textContent = "Ready.";
+    generateBtn.disabled = false;
+  })
+  .catch((err) => {
+    statusEl.textContent = `Could not load the random words (${err.message}). Try to reload the page.`;
   });
 
-worker.onmessage = async ({ data }) => {
-  if (data.type === "ready") {
-    try {
-      await randomWordsLoaded;
-      statusEl.textContent = "Ready.";
-      generateBtn.disabled = false;
-    } catch (err) {
-      statusEl.textContent = `Could not load the random words (${err.message}). Try to reload the page.`;
-    }
-  } else if (data.type === "load-error") {
-    statusEl.textContent = `Could not load the generator (${data.message}). Try to reload the page.`;
-  } else {
-    generateBtn.disabled = false;
+// The search runs in the background, so that the page doesn't freeze.
+function startWorker() {
+  const newWorker = new Worker("worker.js", { type: "module" });
+  newWorker.onmessage = ({ data }) => {
+    if (newWorker !== worker || !search) return; // message of a stopped search
     if (data.type === "error") {
-      statusEl.textContent = `Error: ${data.message}`;
+      endSearch(`Error: ${data.message}`);
       return;
     }
-    const { rows, words, nb_crosses } = data.result;
-    lastRows = rows;
-    renderGrid(rows, words);
-    exportBtn.disabled = false;
-    statusEl.textContent =
-      `Placed ${words.length} of ${nbRequestedWords} word(s), ` +
-      `${nb_crosses} crossings, ${rows[0].length}x${rows.length} grid.`;
-  }
-};
-worker.onerror = () => {
-  statusEl.textContent = "Could not start the generator. Your browser may be too old.";
-};
+    showResult(data.result);
+    if (data.type === "result") endSearch(`${search.summary}.`);
+  };
+  newWorker.onerror = () => {
+    if (newWorker === worker) endSearch("Could not run the generator. Try to reload the page, or a more recent browser.");
+  };
+  worker = newWorker;
+}
+
+// ---------- Search ----------
+function startSearch(words, allowTouching, maxTime) {
+  search = { startTime: performance.now(), maxTime, timer: setInterval(showProgress, 200), summary: "" };
+  generateBtn.disabled = true;
+  stopBtn.disabled = false;
+  showProgress();
+  worker.postMessage({ words, allow_touching: allowTouching, time_limit: maxTime });
+}
+
+function showProgress() {
+  const seconds = Math.min(search.maxTime, Math.floor((performance.now() - search.startTime) / 1000));
+  statusEl.textContent = `Searching… ${seconds} / ${search.maxTime} s. ${search.summary}`;
+}
+
+function showResult({ rows, words, nb_crosses }) {
+  lastRows = rows;
+  renderGrid(rows, words);
+  exportBtn.disabled = false;
+  search.summary = `${words.length} word(s), ${nb_crosses} crossings, ${rows[0].length}x${rows.length} grid`;
+  showProgress();
+}
+
+function endSearch(message) {
+  if (search) clearInterval(search.timer);
+  search = null;
+  generateBtn.disabled = false;
+  stopBtn.disabled = true;
+  statusEl.textContent = message;
+}
+
+// The worker can't receive messages during a search, so it is replaced by a new one.
+function stopSearch() {
+  if (!search) return;
+  worker.terminate();
+  startWorker();
+  endSearch(search.summary ? `Stopped. ${search.summary}.` : "Stopped.");
+}
+
+stopBtn.addEventListener("click", stopSearch);
 
 // ---------- Options ----------
 function makeToggle(button, label, onChange) {
@@ -112,15 +147,12 @@ generateBtn.addEventListener("click", () => {
 
   const maxTime = Number(maxTimeInput.value);
   if (!(maxTime >= 1 && maxTime <= 300)) {
-    statusEl.textContent = "Enter a max time between 1 and 300 seconds.";
+    statusEl.textContent = "Enter a time between 1 and 300 seconds.";
     return;
   }
 
   const allWords = words.concat(pickRandomWords(totalWords - words.length, words));
-  nbRequestedWords = totalWords;
-  statusEl.textContent = `Generating… (${maxTime} s maximum)`;
-  generateBtn.disabled = true;
-  worker.postMessage({ words: allWords, allow_touching: !isToggleOn(separateBtn), time_limit: maxTime });
+  startSearch(allWords, !isToggleOn(separateBtn), maxTime);
 });
 
 // ---------- Result ----------
@@ -136,6 +168,7 @@ exportBtn.addEventListener("click", () => {
 });
 
 byId("clear-btn").addEventListener("click", () => {
+  stopSearch();
   wordsInput.value = "";
   gridContainer.innerHTML = "";
   if (!generateBtn.disabled) statusEl.textContent = "";

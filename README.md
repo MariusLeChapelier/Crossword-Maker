@@ -5,7 +5,7 @@ fairly small and square.
 
 **Try it online:** https://mariuslechapelier.github.io/Crossword-Maker/
 
-The online version runs entirely in your browser: the Python code is executed by [Pyodide](https://pyodide.org).
+The online version runs entirely in your browser: it is a JavaScript version of the Python algorithm (method 15).
 
 ## How it works
 
@@ -15,6 +15,8 @@ There are far too many possible grids to try them all, so the algorithm (method 
    words are compared at all the places where they can cross a placed word, and the best one is added.
 2. **Improve the best 3.** A few words are removed and placed again, and the change is kept if the grid is better, or
    only slightly worse. It stops when the score has not improved for a while, or at the time limit.
+
+The online version starts again with new grids until the time limit, and keeps the best one.
 
 The score of a grid is `crossings - 0.15 x longest side`. While placing words, a small bonus also favors the spots that
 keep useful letters free, so that other words can cross them later.
