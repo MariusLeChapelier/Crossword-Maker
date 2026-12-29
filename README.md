@@ -31,6 +31,9 @@ soleil: il se lève à l'est
 grille
 ```
 
+A word can contain spaces, hyphens and apostrophes: `lait fraise` is placed as LAITFRAISE, with a black bar between the two
+parts in the grid.
+
 You can also import a TXT file with these lines, or a CSV file with the words in the first column and the definitions in
 the second one, or paste two columns from Excel. [docs/definitions.txt](docs/definitions.txt) is an example with 5,000
 French words, also used for the random words.

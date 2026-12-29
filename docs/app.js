@@ -1,9 +1,9 @@
 import { getAppearance, initImage, updateAppearanceTexts } from "./appearance.js";
-import { describeWord, drawImage, drawPdf, getWordCells, numberWords } from "./drawing.js";
+import { describeWord, drawImage, drawPdf, getBarCells, getWordCells, numberWords } from "./drawing.js";
 import { getLanguage, setLanguage, t, translatePage } from "./i18n.js";
 import { parseWords, readWordsFile } from "./words.js";
 
-const VERSION = new URL(import.meta.url).search; // "?v=11" for example, see index.html
+const VERSION = new URL(import.meta.url).search; // "?v=14" for example, see index.html
 const OPENING_TIME = 450; // milliseconds, a bit more than the animation of the sections in style.css
 const NB_WORDS_PER_COLUMN = 10; // for the columns of the definitions, on a large screen
 
@@ -25,10 +25,10 @@ const progressBar = byId("progress-bar");
 const gridContainer = byId("grid-container");
 const definitionsEl = byId("definitions");
 
-let crossword = null; // { rows, words: [{ word, definition, col, row, orientation }], nbCrosses } on the page
-let search = null; // { startTime, maxTime, timer, definitions, hasResult } of the current search
+let crossword = null; // { rows, words: [{ word, label, definition, col, row, orientation }], nbCrosses } on the page
+let search = null; // { startTime, maxTime, timer, inputs, hasResult } of the current search
 let getStatus = () => t("loading"); // text of the status, in the current language
-let randomWords = []; // [{ word, definition }]
+let randomWords = []; // [{ word, label, definition }]
 
 // ---------- Loading ----------
 let worker = null;
@@ -92,7 +92,7 @@ function startSearch(words, allowTouching, maxTime) {
     startTime: performance.now(),
     maxTime,
     timer: setInterval(showProgress, 50),
-    definitions: new Map(words.map(({ word, definition }) => [word, definition])),
+    inputs: new Map(words.map((input) => [input.word, input])), // labels and definitions of the words
     hasResult: false,
   };
   setStatus(() => "");
@@ -125,7 +125,7 @@ function setStatus(getText) {
 function showResult({ rows, words, nb_crosses }) {
   crossword = {
     rows,
-    words: words.map((word) => ({ ...word, definition: search.definitions.get(word.word) })),
+    words: words.map((word) => ({ ...word, ...search.inputs.get(word.word) })),
     nbCrosses: nb_crosses,
   };
   search.hasResult = true;
@@ -287,12 +287,15 @@ function createElement(tag, className, text) {
 function createCells({ rows, words }) {
   const { numbers } = numberWords(words);
   const [acrossCells, downCells] = getWordCells(words);
+  const [acrossBars, downBars] = getBarCells(words);
   return rows.flatMap((row, r) =>
     [...row].map((letter, c) => {
       const key = `${r},${c}`;
       const cell = createElement("div", letter === " " ? "cell empty" : "cell filled");
       if (acrossCells.has(key)) cell.classList.add("horiz-word");
       if (downCells.has(key)) cell.classList.add("vert-word");
+      if (acrossBars.has(key)) cell.classList.add("bar-left");
+      if (downBars.has(key)) cell.classList.add("bar-top");
       if (numbers.has(key)) {
         const { number, direction } = numbers.get(key);
         cell.appendChild(createElement("span", `cell-number number-${direction}`, String(number)));

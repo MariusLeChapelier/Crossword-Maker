@@ -1,8 +1,9 @@
 // Draws a crossword as an image (PNG) or as pages to print (PDF).
 // appearance is { colors: { across, down, both, filled, empty }, image }, with an image to draw behind the grid, or null.
-// A crossword is { rows, words: [{ word, definition, col, row, orientation }] }.
+// A crossword is { rows, words: [{ word, label, definition, col, row, orientation }] }, see words.js for the labels.
 import { t } from "./i18n.js";
 import { PdfDocument } from "./pdf.js";
+import { getLabelParts } from "./words.js";
 
 const LINE_COLOR = "#cccccc";
 const DARK_TEXT = "#1a1a1a";
@@ -46,10 +47,23 @@ export function getWordCells(words) {
   return wordCells;
 }
 
+/** Cells that come after a space, a hyphen or an apostrophe in a word across (0) or down (1), as "row,col". */
+export function getBarCells(words) {
+  const barCells = [new Set(), new Set()];
+  for (const { label, col, row, orientation } of words) {
+    let i = 0;
+    for (const part of getLabelParts(label)) {
+      if (i > 0) barCells[orientation].add(orientation === 0 ? `${row},${col + i}` : `${row + i},${col}`);
+      i += part.length;
+    }
+  }
+  return barCells;
+}
+
 /** Text after the number of a word. The puzzle must not show the word itself. */
-export function describeWord({ word, definition }, isSolution) {
-  if (isSolution) return definition ? `${word}${t("colon")}${definition}` : word;
-  return definition || t("letters", { count: word.length });
+export function describeWord({ label, definition }, isSolution) {
+  if (isSolution) return definition ? `${label}${t("colon")}${definition}` : label;
+  return definition || t("letters", { counts: getLabelParts(label).map((part) => part.length) });
 }
 
 /** Dark or light text, depending on what is easier to read on this color (contrast ratio of the WCAG). */
@@ -184,6 +198,17 @@ function drawGrid(pen, { rows, words }, isSolution, { colors, image }, left, top
         pen.text(letter, letterX, y + cell * 0.8, letterSize, true, letterColor);
       }
     });
+  });
+
+  // bars between the parts of a word ("LAIT FRAISE"), over the lines between the cells
+  const bar = cell * 0.13;
+  getBarCells(words).forEach((cells, orientation) => {
+    for (const key of cells) {
+      const [r, c] = key.split(",").map(Number);
+      const [x, y] = [left + c * cell, top + r * cell];
+      if (orientation === 0) pen.rect(x - bar / 2, y + gap / 2, bar, cell - gap, letterColor);
+      else pen.rect(x + gap / 2, y - bar / 2, cell - gap, bar, letterColor);
+    }
   });
 }
 

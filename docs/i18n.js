@@ -43,7 +43,7 @@ const TEXTS = {
     exportCsvHelp: "The letters of the solution",
     across: "Across",
     down: "Down",
-    letters: ({ count }) => `(${plural(count, "letter", "letters")})`,
+    letters: ({ counts }) => (counts.length > 1 ? `(${counts.join(" + ")} letters)` : `(${plural(counts[0], "letter", "letters")})`),
 
     colorBoth: "Both",
     autoBoth: "Automatic “Both”",
@@ -117,7 +117,7 @@ const TEXTS = {
     exportCsvHelp: "Les lettres de la solution",
     across: "Horizontalement",
     down: "Verticalement",
-    letters: ({ count }) => `(${pluriel(count, "lettre", "lettres")})`,
+    letters: ({ counts }) => (counts.length > 1 ? `(${counts.join(" + ")} lettres)` : `(${pluriel(counts[0], "lettre", "lettres")})`),
 
     colorBoth: "Les deux",
     autoBoth: "« Les deux » automatique",

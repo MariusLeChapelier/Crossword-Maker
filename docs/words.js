@@ -10,23 +10,43 @@ export function normalizeWord(word) {
     .replace(/[^A-Z]/g, "");
 }
 
+/** "Arc-en-ciel" -> "ARC-EN-CIEL": like normalizeWord, but with the spaces, hyphens and apostrophes between letters. */
+function getLabel(text) {
+  return text
+    .replace(/[’‘`´]/g, "'")
+    .replace(/[‐‑‒–—]/g, "-")
+    .split(/([\s'-]+)/) // one part of two is a separator
+    .map((part, i) => (i % 2 === 0 ? normalizeWord(part) : part.match(/['-]/)?.[0] ?? " "))
+    .join("")
+    .replace(/([ '-])[ '-]+/g, "$1") // around a part without letters
+    .replace(/^[ '-]|[ '-]$/g, "");
+}
+
+/** "ARC-EN-CIEL" -> ["ARC", "EN", "CIEL"] */
+export const getLabelParts = (label) => label.split(/[ '-]/);
+
 /**
  * Read one word per line, with an optional definition: "chat : animal qui miaule".
  * A ";" or a tab (cells pasted from Excel) also separate the definition. Without definition, a line can contain
- * several words: "chat, chien". Returns [{ word, definition }], without duplicates.
+ * several words: "chat, chien". Returns [{ word, label, definition }], without duplicates: the word is for the grid
+ * ("ARCENCIEL"), and its label is for the definitions ("ARC-EN-CIEL").
  */
 export function parseWords(text) {
-  const definitions = new Map();
+  const words = new Map();
   for (const line of text.split(/\r\n|\r|\n/)) {
     const separator = line.search(/[:;\t]/);
-    const words = (separator < 0 ? line : line.slice(0, separator)).split(",").map(normalizeWord);
+    const labels = (separator < 0 ? line : line.slice(0, separator)).split(",").map(getLabel);
     const definition = separator < 0 ? "" : line.slice(separator + 1).replace(/\s+/g, " ").trim();
-    words.forEach((word, i) => {
-      const isDefined = i === words.length - 1 && definition;
-      if (word && !definitions.get(word)) definitions.set(word, isDefined ? definition : "");
+    labels.forEach((label, i) => {
+      if (!label) return;
+      const word = getLabelParts(label).join("");
+      const known = words.get(word) ?? { word, label, definition: "" };
+      if (label.length > known.label.length) known.label = label; // the one with separators
+      if (i === labels.length - 1) known.definition ||= definition;
+      words.set(word, known);
     });
   }
-  return [...definitions].map(([word, definition]) => ({ word, definition }));
+  return [...words.values()];
 }
 
 /** Text of an imported file, with one "word : definition" per line. */

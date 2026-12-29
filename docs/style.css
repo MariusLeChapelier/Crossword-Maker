@@ -593,6 +593,25 @@ input[type="color"]:disabled {
   box-shadow: inset 0 3px 0 0 var(--across), inset 3px 0 0 0 var(--down);
 }
 
+/* bars between the parts of a word ("LAIT FRAISE"), over the lines between the cells */
+.bar-left::before,
+.bar-top::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  background: var(--letter);
+}
+
+.bar-left::before {
+  inset: 0 auto 0 -3px;
+  width: 4px;
+}
+
+.bar-top::after {
+  inset: -3px 0 auto 0;
+  height: 4px;
+}
+
 /* ---------- Definitions ---------- */
 /* numbers of the words, and titles of the definitions */
 .number-across {
