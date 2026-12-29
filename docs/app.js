@@ -3,7 +3,7 @@ import { describeWord, drawImage, drawPdf, getWordCells, numberWords } from "./d
 import { getLanguage, setLanguage, t, translatePage } from "./i18n.js";
 import { parseWords, readWordsFile } from "./words.js";
 
-const VERSION = new URL(import.meta.url).search; // "?v=8" for example, see index.html
+const VERSION = new URL(import.meta.url).search; // "?v=11" for example, see index.html
 const OPENING_TIME = 450; // milliseconds, a bit more than the animation of the sections in style.css
 const NB_WORDS_PER_COLUMN = 10; // for the columns of the definitions, on a large screen
 

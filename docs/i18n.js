@@ -75,7 +75,8 @@ const TEXTS = {
       by Boris New, Christophe Pallier and contributors, licensed under
       <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
       Changes: selection of 5,000 words, with added definitions.
-      <a href="definitions.txt">This list</a> is shared under the same licence.`,
+      <a href="definitions.txt">This list</a> is shared under the same licence.<br />
+      <a href="https://www.flaticon.com/free-icons/crossword">Page icon</a> from Flaticon.`,
   },
 
   fr: {
@@ -148,7 +149,8 @@ const TEXTS = {
       de Boris New, Christophe Pallier et leurs contributeurs, sous licence
       <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
       Modifications : sélection de 5 000 mots, avec des définitions ajoutées.
-      <a href="definitions.txt">Cette liste</a> est partagée sous la même licence.`,
+      <a href="definitions.txt">Cette liste</a> est partagée sous la même licence.<br />
+      <a href="https://www.flaticon.com/free-icons/crossword">Icône de la page</a> : Flaticon.`,
   },
 };
 

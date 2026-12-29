@@ -74,6 +74,7 @@ don't keep the old files.
 
 - The code is under the [MIT licence](LICENSE).
 - The fonts of `docs/fonts/` are under the SIL Open Font License (see the `OFL-*.txt` files next to them).
+- The icon of `docs/icons/` comes from [Flaticon](https://www.flaticon.com/free-icons/crossword), under its own licence.
 - The words come from [Lexique 3.83](http://www.lexique.org) by Boris New, Christophe Pallier and contributors, under
   [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). This applies to `data/` and `docs/definitions.txt`,
   a selection of 5,000 words with added definitions (see [docs/LICENSE-words.txt](docs/LICENSE-words.txt)).
