@@ -1,6 +1,7 @@
 /* Layout of the page. The colors and fonts are in theme.css, and the colors of the grid are set in appearance.js. */
 :root {
   color-scheme: light;
+  --linking: #71717a;
   --grid-line: #ccc;
   --grid-border: #333;
 }
@@ -301,6 +302,7 @@ button:disabled {
 
 .field-label,
 .setting > span,
+.method label,
 .sliders label,
 .color {
   font-family: var(--font-label);
@@ -334,11 +336,55 @@ textarea::placeholder {
 
 .setting {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.8rem;
+  gap: 0.4rem 0.8rem;
 }
 
-/* two choices in a pill, with the current one highlighted */
+.method {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.4rem 0.8rem;
+}
+
+.method select {
+  width: 100%;
+  padding: 0.5rem 0.7rem;
+  color: var(--text);
+  background: var(--soft);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.method select:disabled {
+  opacity: 0.45;
+}
+
+.method option {
+  color: #18181b;
+  background: #ffffff;
+}
+
+#method-help {
+  grid-column: 2;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.setting[hidden] {
+  display: none;
+}
+
+#islands-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* two or more choices in a pill, with the current one highlighted */
 .switch {
   display: inline-flex;
   padding: 0.2rem;
@@ -580,17 +626,25 @@ input[type="color"]:disabled {
   outline: 2px solid var(--grid-line);
 }
 
+/* colored lines of the words across (top) and down (left): a cell can be part of both */
+.cell.filled {
+  box-shadow: inset 0 3px 0 0 var(--top-line, transparent), inset 3px 0 0 0 var(--left-line, transparent);
+}
+
+.cell.horiz-link {
+  --top-line: var(--linking);
+}
+
+.cell.vert-link {
+  --left-line: var(--linking);
+}
+
 .cell.horiz-word {
-  box-shadow: inset 0 3px 0 0 var(--across);
+  --top-line: var(--across);
 }
 
 .cell.vert-word {
-  box-shadow: inset 3px 0 0 0 var(--down);
-}
-
-/* a cell can be part of both a horizontal and a vertical word at once */
-.cell.horiz-word.vert-word {
-  box-shadow: inset 0 3px 0 0 var(--across), inset 3px 0 0 0 var(--down);
+  --left-line: var(--down);
 }
 
 /* bars between the parts of a word ("LAIT FRAISE"), over the lines between the cells */
@@ -626,6 +680,14 @@ input[type="color"]:disabled {
   color: var(--both);
 }
 
+.number-link {
+  color: var(--linking);
+}
+
+#definitions .number-link {
+  color: var(--muted);
+}
+
 /* lighter in the definitions, to be readable on a dark page */
 [data-theme="dark"] #definitions .number-across {
   color: color-mix(in srgb, var(--across) 60%, white);
@@ -650,6 +712,10 @@ input[type="color"]:disabled {
   max-width: min(96vw, var(--nb-columns, 1) * 46rem);
   margin: 1.2rem auto 0;
   font-size: 0.9rem;
+}
+
+#definitions.has-links {
+  max-width: min(96vw, var(--nb-columns, 1) * 92rem);
 }
 
 #definitions h2 {

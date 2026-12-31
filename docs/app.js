@@ -3,7 +3,7 @@ import { describeWord, drawImage, drawPdf, getBarCells, getWordCells, numberWord
 import { getLanguage, setLanguage, t, translatePage } from "./i18n.js";
 import { parseWords, readWordsFile } from "./words.js";
 
-const VERSION = new URL(import.meta.url).search; // "?v=14" for example, see index.html
+const VERSION = new URL(import.meta.url).search; // "?v=20" for example, see index.html
 const OPENING_TIME = 450; // milliseconds, a bit more than the animation of the sections in style.css
 const NB_WORDS_PER_COLUMN = 10; // for the columns of the definitions, on a large screen
 
@@ -11,6 +11,19 @@ const byId = (id) => document.getElementById(id);
 const generateBtn = byId("generate-btn");
 const importFile = byId("import-file");
 const separateBtn = byId("separate-btn");
+const methodSelect = byId("method");
+// file of the algorithm, list of the grey words that it can form, and if it needs the file of the islands
+const METHODS = {
+  15: { file: "crossword" },
+  "15b": { file: "crossword", greyWords: "links" },
+  17: { file: "islands", greyWords: "links" },
+  18: { file: "island-sets", greyWords: "links", hasIslandsFile: true },
+  19: { file: "open-islands", greyWords: "grey-words", hasIslandsFile: true },
+  20: { file: "dense", greyWords: "grey-words" },
+  21: { file: "dense-islands", greyWords: "grey-words" },
+  22: { file: "dense-islands", greyWords: "grey-words", optionsName: "MIXED_OPTIONS" },
+};
+const islandsInput = byId("islands-file");
 const puzzleBtn = byId("puzzle-btn");
 const solutionBtn = byId("solution-btn");
 const definitionsBtn = byId("definitions-btn");
@@ -25,21 +38,21 @@ const progressBar = byId("progress-bar");
 const gridContainer = byId("grid-container");
 const definitionsEl = byId("definitions");
 
-let crossword = null; // { rows, words: [{ word, label, definition, col, row, orientation }], nbCrosses } on the page
+let crossword = null; // { rows, words: [{ word, label, definition, col, row, orientation }], links, nbCrosses }
 let search = null; // { startTime, maxTime, timer, inputs, hasResult } of the current search
 let getStatus = () => t("loading"); // text of the status, in the current language
 let randomWords = []; // [{ word, label, definition }]
+let islandsFile = null; // file of experiments/compute_islands.mjs, chosen by the user
+let greyWords = {}; // name of the file -> words that the words of the grid can form when they touch
 
 // ---------- Loading ----------
 let worker = null;
 startWorker();
-fetch(`definitions.txt${VERSION}`)
-  .then((response) => {
-    if (!response.ok) throw new Error(`definitions.txt: ${response.status}`);
-    return response.text();
-  })
-  .then((text) => {
-    randomWords = parseWords(text);
+Promise.all(["definitions.txt", "links.txt", "grey-words.txt"].map(loadText))
+  .then(([definitions, ...lists]) => {
+    randomWords = parseWords(definitions);
+    const [links, commonWords] = lists.map((text) => text.trim().split(/\s+/));
+    greyWords = { links, "grey-words": commonWords };
     setStatus(() => t("ready"));
     generateBtn.disabled = false;
   })
@@ -47,13 +60,19 @@ fetch(`definitions.txt${VERSION}`)
     setStatus(() => t("loadingError", { error: err.message }));
   });
 
+async function loadText(name) {
+  const response = await fetch(`${name}${VERSION}`);
+  if (!response.ok) throw new Error(`${name}: ${response.status}`);
+  return response.text();
+}
+
 // The search runs in the background, so that the page doesn't freeze.
 function startWorker() {
   const newWorker = new Worker(`worker.js${VERSION}`, { type: "module" });
   newWorker.onmessage = ({ data }) => {
     if (newWorker !== worker || !search) return; // message of a stopped search
     if (data.type === "error") {
-      endSearch(() => t("searchError", { error: data.message }));
+      endSearch(() => (data.key ? t(data.key) : t("searchError", { error: data.message })));
       return;
     }
     showResult(data.result);
@@ -87,7 +106,8 @@ for (const { name, title } of sections) title.addEventListener("click", () => op
 openSection("generate");
 
 // ---------- Search ----------
-function startSearch(words, allowTouching, maxTime) {
+function startSearch(words, allowTouching, method, maxTime) {
+  const { file, greyWords: listName, hasIslandsFile = false, optionsName } = METHODS[method];
   search = {
     startTime: performance.now(),
     maxTime,
@@ -99,7 +119,15 @@ function startSearch(words, allowTouching, maxTime) {
   updateResult();
   showProgress();
   resultEl.scrollIntoView({ behavior: "smooth", block: "start" });
-  worker.postMessage({ words: words.map(({ word }) => word), allow_touching: allowTouching, time_limit: maxTime });
+  worker.postMessage({
+    words: words.map(({ word }) => word),
+    allow_touching: allowTouching,
+    dictionary: listName ? greyWords[listName] : [],
+    file,
+    optionsName,
+    islandsFile: hasIslandsFile ? islandsFile : null,
+    time_limit: maxTime,
+  });
 }
 
 function showProgress() {
@@ -112,8 +140,9 @@ function showProgress() {
 }
 
 function getSummary() {
-  const { rows, words, nbCrosses } = crossword;
-  return t("summary", { nbWords: words.length, nbCrosses, width: rows[0].length, height: rows.length });
+  const { rows, words, links, nbCrosses } = crossword;
+  const size = { width: rows[0].length, height: rows.length };
+  return t("summary", { nbWords: words.length, nbLinks: links.length, nbCrosses, ...size });
 }
 
 /** getText is called again when the language changes. */
@@ -122,10 +151,11 @@ function setStatus(getText) {
   statusEl.textContent = getText();
 }
 
-function showResult({ rows, words, nb_crosses }) {
+function showResult({ rows, words, links, nb_crosses }) {
   crossword = {
     rows,
     words: words.map((word) => ({ ...word, ...search.inputs.get(word.word) })),
+    links: links.map((link) => ({ ...link, label: link.word, definition: "", isLink: true })),
     nbCrosses: nb_crosses,
   };
   search.hasResult = true;
@@ -167,7 +197,44 @@ function initToggle(button, onChange) {
     if (onChange) onChange();
   });
 }
-initToggle(separateBtn);
+initToggle(separateBtn, showMethod);
+
+// The other methods make words that touch: they need the rule of the words kept apart
+const getMethod = () => (isToggleOn(separateBtn) ? methodSelect.value : "15");
+
+function showMethod() {
+  methodSelect.disabled = !isToggleOn(separateBtn);
+  byId("method-help").textContent = t(methodSelect.disabled ? "methodNeedsApart" : `method${methodSelect.value}Help`);
+  showIslandsSetting();
+}
+methodSelect.addEventListener("change", showMethod);
+
+function showIslandsSetting() {
+  byId("islands-setting").hidden = !METHODS[getMethod()].hasIslandsFile;
+}
+
+byId("islands-btn").addEventListener("click", () => islandsInput.click());
+
+islandsInput.addEventListener("change", async () => {
+  const [file] = islandsInput.files;
+  islandsInput.value = ""; // so that the same file can be loaded again
+  if (!file) return;
+  const { name } = file;
+  try {
+    if (!(await file.slice(0, 100).text()).startsWith("score,nb_words,")) {
+      showMessage(() => t("notIslands", { name }));
+      return;
+    }
+  } catch (err) {
+    showMessage(() => t("fileError", { name, error: err.message }));
+    return;
+  }
+  islandsFile = file;
+  byId("islands-name").textContent = name;
+  randomWordsInput.value = "0";
+  randomWordsInput.dispatchEvent(new Event("input"));
+  showMessage(() => t("islandsLoaded", { name }));
+});
 
 for (const input of [randomWordsInput, maxTimeInput]) {
   const showValue = () => (byId(`${input.id}-value`).textContent = input.value);
@@ -223,7 +290,11 @@ generateBtn.addEventListener("click", () => {
     setStatus(() => t("noWords"));
     return;
   }
-  startSearch(words, !isToggleOn(separateBtn), Number(maxTimeInput.value));
+  if (METHODS[getMethod()].hasIslandsFile && !islandsFile) {
+    setStatus(() => t("noIslandsFile"));
+    return;
+  }
+  startSearch(words, !isToggleOn(separateBtn), getMethod(), Number(maxTimeInput.value));
 });
 
 byId("clear-btn").addEventListener("click", () => {
@@ -274,7 +345,7 @@ function renderGrid() {
 
 function renderDefinitions() {
   definitionsEl.replaceChildren();
-  if (crossword && !search && hasDefinitions()) definitionsEl.append(...createDefinitions(crossword.words));
+  if (crossword && !search && hasDefinitions()) definitionsEl.append(...createDefinitions(crossword));
 }
 
 function createElement(tag, className, text) {
@@ -284,14 +355,17 @@ function createElement(tag, className, text) {
   return element;
 }
 
-function createCells({ rows, words }) {
-  const { numbers } = numberWords(words);
+function createCells({ rows, words, links }) {
+  const { numbers } = numberWords([...words, ...links]);
   const [acrossCells, downCells] = getWordCells(words);
+  const [linkAcrossCells, linkDownCells] = getWordCells(links);
   const [acrossBars, downBars] = getBarCells(words);
   return rows.flatMap((row, r) =>
     [...row].map((letter, c) => {
       const key = `${r},${c}`;
       const cell = createElement("div", letter === " " ? "cell empty" : "cell filled");
+      if (linkAcrossCells.has(key)) cell.classList.add("horiz-link");
+      if (linkDownCells.has(key)) cell.classList.add("vert-link");
       if (acrossCells.has(key)) cell.classList.add("horiz-word");
       if (downCells.has(key)) cell.classList.add("vert-word");
       if (acrossBars.has(key)) cell.classList.add("bar-left");
@@ -306,11 +380,12 @@ function createCells({ rows, words }) {
   );
 }
 
-function createDefinitions(words) {
-  const { across, down } = numberWords(words);
+function createDefinitions({ words, links }) {
+  const { across, down, linksAcross, linksDown } = numberWords([...words, ...links]);
   const nbColumns = Math.ceil(Math.max(across.length, down.length) / NB_WORDS_PER_COLUMN);
+  definitionsEl.classList.toggle("has-links", links.length > 0);
   definitionsEl.style.setProperty("--nb-columns", String(nbColumns));
-  return [["across", across], ["down", down]]
+  return [["across", across], ["down", down], ["linksAcross", linksAcross], ["linksDown", linksDown]]
     .filter(([, sectionWords]) => sectionWords.length > 0)
     .map(([direction, sectionWords]) => {
       const section = createElement("section");
@@ -321,7 +396,7 @@ function createDefinitions(words) {
         item.appendChild(createElement("span", "", describeWord(word, isSolution())));
         list.appendChild(item);
       }
-      section.appendChild(createElement("h2", `number-${direction}`, t(direction)));
+      section.appendChild(createElement("h2", `number-${sectionWords[0].isLink ? "link" : direction}`, t(direction)));
       section.appendChild(list);
       return section;
     });
@@ -388,6 +463,7 @@ function updateTexts() {
     button.setAttribute("aria-pressed", String(language === getLanguage()));
   }
   updateAppearanceTexts();
+  showMethod();
   setStatus(getStatus);
   renderDefinitions();
 }

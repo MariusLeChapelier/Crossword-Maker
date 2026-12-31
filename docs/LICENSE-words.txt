@@ -11,3 +11,6 @@ The definitions are not from Lexique: they were written for this project with an
 Lexique and definitions.txt are licensed under the Creative Commons Attribution-ShareAlike 4.0
 International licence (CC BY-SA 4.0): https://creativecommons.org/licenses/by-sa/4.0/
 They are provided without any warranty.
+
+links.txt is under the same licence. It contains the words of 2 to 6 letters of Lexique 3.83, without accents.
+grey-words.txt too: words of 2 to 8 letters, without the rare ones and some abbreviations and foreign words.

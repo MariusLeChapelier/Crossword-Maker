@@ -5,10 +5,15 @@
  *
  * Words must only contain the letters A to Z. A cell is a number: row * width + col, on a board much larger
  * than the grids. A spot (position of a word) is: first cell * 2 + orientation (0 = horizontal, 1 = vertical).
+ *
+ * With a dictionary, two words can also touch if all the letters that they form in the other direction are words of the
+ * dictionary, like in Scrabble. These words are called links, and are not words of the list.
  */
 
-// score of a grid = nb crosses - SIZE_WEIGHT * longest side
+// score of a grid = nb crosses + scores of the links - SIZE_WEIGHT * longest side
 const SIZE_WEIGHT = 0.15;
+const HIGH_SIZE_WEIGHT = 0.6; // for the grids with links or many words, that are too large otherwise
+const NB_WORDS_LARGE_GRID = 150;
 const RANDOMNESS = 0.4; // maximum random bonus of a spot, so that the grids are different
 const NB_FIRST_GRIDS = 30;
 const NB_IMPROVED_GRIDS = 3;
@@ -21,11 +26,15 @@ const LETTER_VALUE_FOR_MAX_BONUS = 10;
 const MIN_TIME_BETWEEN_GRIDS = 200; // milliseconds, between two grids sent to the page
 
 const longestSide = (box) => Math.max(box.maxCol - box.minCol, box.maxRow - box.minRow) + 1;
-const getScore = (grid) => grid.nbCrosses - SIZE_WEIGHT * longestSide(grid.box);
+
+/** Number for some letters (A = 1), to find them quickly in a set. The words must have at most 11 letters. */
+const addLetter = (code, letter) => code * 27 + letter;
+const MAX_LINK_LENGTH = 11;
+const DEFAULT_LINK_SCORES = Array.from({ length: MAX_LINK_LENGTH + 1 }, (_, length) => (length < 2 ? 0 : 0.25 * length));
 
 /** The board is reused for all the grids: a finished grid is saved with save(), and restored with load(). */
 export class Board {
-  constructor(words, allowTouching) {
+  constructor(words, allowTouching, dictionary = [], linkScores = DEFAULT_LINK_SCORES) {
     this.words = words;
     this.apart = !allowTouching;
     this.codes = words.map((word) => Uint8Array.from(word, (letter) => letter.charCodeAt(0) - 64)); // A = 1
@@ -34,6 +43,18 @@ export class Board {
     this.width = 64 + 4 * longestWord + 16 * Math.ceil(Math.sqrt(nbLetters));
     this.letters = new Uint8Array(this.width * this.width); // 0 = empty
     this.used = new Uint8Array(this.width * this.width); // 1 = horizontal word, 2 = vertical word, 3 = crossed
+    // word of each cell in each orientation, only valid for the orientations of this.used
+    this.owners = [new Int16Array(this.width * this.width), new Int16Array(this.width * this.width)];
+    this.linkCodes = new Set(); // allowed links
+    this.linkScores = linkScores; // length of a link -> score
+    const listWords = new Set(words);
+    for (const word of allowTouching ? [] : dictionary) {
+      if (word.length < 2 || word.length > MAX_LINK_LENGTH || listWords.has(word)) continue;
+      this.linkCodes.add([...word].reduce((code, letter) => addLetter(code, letter.charCodeAt(0) - 64), 0));
+    }
+    this.hasLinks = this.linkCodes.size > 0;
+    this.sizeWeight = this.hasLinks || words.length >= NB_WORDS_LARGE_GRID ? HIGH_SIZE_WEIGHT : SIZE_WEIGHT;
+    this.usedLinks = new Set(); // links of the current grid: each one can only be there once
     this.filledCells = [];
     this.allLetterCounts = new Int32Array(27);
     for (const code of this.codes) for (const letter of code) this.allLetterCounts[letter]++;
@@ -44,16 +65,22 @@ export class Board {
     this.candidateWords = [];
   }
 
+  getScore(grid) {
+    return grid.nbCrosses + grid.linkScore - this.sizeWeight * longestSide(grid.box);
+  }
+
   /** Empty board, with these words to place. */
   reset(remainingWords, onlyRemainingLetters) {
     for (const cell of this.filledCells) this.letters[cell] = this.used[cell] = 0;
     this.filledCells.length = 0;
     this.spots = new Int32Array(this.words.length).fill(-1);
     this.nbCrosses = 0;
+    this.linkScore = 0; // sum of the scores of the links
+    this.usedLinks.clear();
     this.box = null;
     this.onlyRemainingLetters = onlyRemainingLetters;
     this.usefulLetters = this.allLetterCounts.slice();
-    // word -> Map of its possible crossing spots: spot -> { spot, nbCrosses, changes }
+    // word -> Map of its possible spots, that cross or touch another word: spot -> { spot, value, changes }
     this.crossingSpots = new Map(remainingWords.map((id) => [id, new Map()]));
     this.letterPositions = Array.from({ length: 27 }, () => []); // letter -> [word, position, word, position...]
     for (const id of remainingWords) {
@@ -77,6 +104,7 @@ export class Board {
     return {
       spots: this.spots.map((spot) => spot + (rowShift * this.width + colShift) * 2),
       nbCrosses: this.nbCrosses,
+      linkScore: this.linkScore,
       box: {
         minCol: minCol + colShift,
         minRow: minRow + rowShift,
@@ -88,6 +116,21 @@ export class Board {
 
   /** Restore a saved grid without some words, that become words to place. */
   load(grid, removedWords) {
+    this.fill(grid, removedWords);
+    if (this.hasLinks) {
+      // without the removed words, some links are not words anymore: remove other words until all the links are allowed
+      const removed = [...removedWords];
+      for (let wrongLink = this.readLinks(); wrongLink; wrongLink = this.readLinks()) {
+        const cell = wrongLink.cells[Math.floor(Math.random() * wrongLink.cells.length)];
+        removed.push(this.owners[1 - wrongLink.orientation][cell]);
+        this.fill(grid, removed);
+      }
+    }
+    for (const cell of this.filledCells) if (this.used[cell] !== 3) this.addSpotsCrossing(cell, this.used[cell] - 1);
+    if (this.hasLinks && this.crossingSpots.size) this.spots.forEach((spot, id) => spot >= 0 && this.addSpotsBeside(id));
+  }
+
+  fill(grid, removedWords) {
     // any word can be moved later, so all the letters are useful
     this.reset(removedWords, false);
     const { letters, used } = this;
@@ -97,18 +140,51 @@ export class Board {
       if (spot < 0 || this.crossingSpots.has(id)) continue;
       const code = this.codes[id];
       const step = spot & 1 ? this.width : 1;
+      const owners = this.owners[spot & 1];
       let cell = spot >> 1;
       for (let i = 0; i < code.length; i++, cell += step) {
         if (!letters[cell]) this.filledCells.push(cell);
         letters[cell] = code[i];
         used[cell] |= 1 << (spot & 1);
+        owners[cell] = id;
       }
       this.spots[id] = spot;
       this.box = this.getBoxWith(code.length, spot);
       nbLetters += code.length;
     }
     this.nbCrosses = nbLetters - this.filledCells.length; // a crossed cell is shared by 2 words
-    for (const cell of this.filledCells) if (used[cell] !== 3) this.addSpotsCrossing(cell, used[cell] - 1);
+  }
+
+  /** Links of the grid: [{ code, cells, orientation }]. */
+  findLinks() {
+    const { letters, used, width } = this;
+    const links = [];
+    for (const first of this.filledCells) {
+      if (used[first] === 3) continue;
+      const orientation = used[first] === 1 ? 1 : 0; // the other one than the word of the list
+      const step = orientation ? width : 1;
+      if (letters[first - step] || !letters[first + step]) continue;
+      const cells = [];
+      let code = 0;
+      for (let cell = first; letters[cell]; cell += step) {
+        cells.push(cell);
+        code = addLetter(code, letters[cell]);
+      }
+      links.push({ code, cells, orientation });
+    }
+    return links;
+  }
+
+  /** Update linkScore and usedLinks. Returns a link that is not allowed, or undefined. */
+  readLinks() {
+    this.linkScore = 0;
+    this.usedLinks.clear();
+    for (const link of this.findLinks()) {
+      if (!this.linkCodes.has(link.code) || this.usedLinks.has(link.code)) return link;
+      this.usedLinks.add(link.code);
+      this.linkScore += this.linkScores[link.cells.length];
+    }
+    return undefined;
   }
 
   getBoxWith(length, spot) {
@@ -127,9 +203,9 @@ export class Board {
     };
   }
 
-  /** Number of crosses of the word at this spot, or -1 if it can't go there. */
-  countCrosses(id, spot) {
-    const { letters, used, width, apart } = this;
+  /** Score of the crosses and links that the word would add at this spot, or -1 if it can't go there. */
+  evaluate(id, spot) {
+    const { letters, used, width, apart, hasLinks, linkScores } = this;
     const code = this.codes[id];
     const length = code.length;
     const orientation = spot & 1;
@@ -139,16 +215,52 @@ export class Board {
     if (apart && (letters[cell - step] || letters[cell + step * length])) return -1;
     const sameOrientation = 1 << orientation;
     let nbCrosses = 0;
+    let linkScore = 0;
+    this.changesLinks = false;
+    let newLinks = null;
     for (let i = 0; i < length; i++, cell += step) {
       const letter = letters[cell];
       if (letter) {
         if (letter !== code[i] || used[cell] & sameOrientation) return -1;
         nbCrosses++;
+        if (hasLinks && !letters[cell - step] && letters[cell + step]) {
+          // a link starts here, and becomes a part of the new word
+          let linkLength = 2;
+          while (letters[cell + linkLength * step]) linkLength++;
+          linkScore -= linkScores[linkLength];
+          this.changesLinks = true;
+        }
       } else if (apart && (letters[cell + side] || letters[cell - side])) {
-        return -1;
+        if (!hasLinks) return -1;
+        const link = this.getNewLink(cell, code[i], side, sameOrientation);
+        if (!link || newLinks?.includes(link.code)) return -1;
+        (newLinks ??= []).push(link.code);
+        linkScore += link.score;
+        this.changesLinks = true;
       }
     }
-    return nbCrosses;
+    this.newCrosses = nbCrosses;
+    return nbCrosses + linkScore;
+  }
+
+  /** Link that this letter would form in the direction of side: { code, score }, or null if it is not allowed. */
+  getNewLink(cell, letter, side, sameOrientation) {
+    const { letters, used } = this;
+    let first = cell;
+    while (letters[first - side]) first -= side;
+    let last = cell;
+    while (letters[last + side]) last += side;
+    // a word of the list can't become a part of a longer word
+    if (first !== cell && used[cell - side] !== sameOrientation) return null;
+    if (last !== cell && used[cell + side] !== sameOrientation) return null;
+    let code = 0;
+    for (let c = first; c <= last; c += side) code = addLetter(code, c === cell ? letter : letters[c]);
+    if (!this.linkCodes.has(code) || this.usedLinks.has(code)) return null;
+    // it replaces the links that were before and after this letter
+    const { linkScores } = this;
+    const nbBefore = (cell - first) / side;
+    const nbAfter = (last - cell) / side;
+    return { code, score: linkScores[nbBefore + 1 + nbAfter] - linkScores[nbBefore] - linkScores[nbAfter] };
   }
 
   place(id, spot) {
@@ -156,7 +268,9 @@ export class Board {
     const code = this.codes[id];
     const orientation = spot & 1;
     const step = orientation ? width : 1;
-    this.nbCrosses += this.countCrosses(id, spot);
+    this.evaluate(id, spot);
+    this.nbCrosses += this.newCrosses;
+    const { changesLinks } = this;
     this.box = this.getBoxWith(code.length, spot);
     this.spots[id] = spot;
     const newCells = [];
@@ -168,9 +282,11 @@ export class Board {
         this.filledCells.push(cell);
       }
       used[cell] |= 1 << orientation;
+      this.owners[orientation][cell] = id;
       if (this.onlyRemainingLetters) this.usefulLetters[code[i]]--;
     }
     this.crossingSpots.delete(id);
+    if (changesLinks) this.readLinks();
 
     // what was known about the spots close to the new word may have changed
     const firstRow = Math.floor((spot >> 1) / width);
@@ -190,36 +306,57 @@ export class Board {
         );
         if (distance > 3) continue;
         candidate.changes = null;
-        if (distance > 1) continue;
-        const nbCrosses = this.countCrosses(otherId, candidate.spot);
-        if (nbCrosses < 0) spots.delete(candidate.spot);
-        else candidate.nbCrosses = nbCrosses;
+        if (distance > 1 && !this.hasLinks) continue;
+        const value = this.evaluate(otherId, candidate.spot);
+        if (value < 0) spots.delete(candidate.spot);
+        else candidate.value = value;
       }
     }
     for (const newCell of newCells) this.addSpotsCrossing(newCell, orientation);
+    if (this.hasLinks) this.addSpotsBeside(id);
+  }
+
+  /** Add the possible spots of the remaining words next to a placed word, in the same direction. */
+  addSpotsBeside(placedId) {
+    const { width } = this;
+    const placedSpot = this.spots[placedId];
+    const orientation = placedSpot & 1;
+    const step = orientation ? width : 1;
+    const side = orientation ? 1 : width;
+    for (const [id, spots] of this.crossingSpots) {
+      const { length } = this.codes[id];
+      for (let shift = 1 - length; shift < this.codes[placedId].length; shift++) {
+        for (let direction = -side; direction <= side; direction += 2 * side) {
+          this.addSpot(id, spots, ((placedSpot >> 1) + shift * step + direction) * 2 + orientation);
+        }
+      }
+    }
+  }
+
+  addSpot(id, spots, spot) {
+    if (spots.has(spot)) return;
+    const value = this.evaluate(id, spot);
+    if (value < 0) return;
+    const { width } = this;
+    const row = Math.floor((spot >> 1) / width);
+    const col = (spot >> 1) - row * width;
+    // never go out of the board (it is so large that it should not happen)
+    const end = (spot & 1 ? row : col) + this.codes[id].length;
+    if (row < 4 || col < 4 || end > width - 4) return;
+    spots.set(spot, { spot, col, row, value, changes: null });
   }
 
   /** Add the possible spots of the remaining words that cross this letter, used by a word of this orientation. */
   addSpotsCrossing(cell, orientation) {
     const { width } = this;
     const step = orientation ? 1 : width; // the crossing words have the other orientation
-    const cellRow = Math.floor(cell / width);
-    const cellCol = cell - cellRow * width;
     const positions = this.letterPositions[this.letters[cell]];
     for (let i = 0; i < positions.length; i += 2) {
       const id = positions[i];
       const position = positions[i + 1];
       const spots = this.crossingSpots.get(id);
       if (!spots) continue;
-      const row = orientation ? cellRow : cellRow - position;
-      const col = orientation ? cellCol - position : cellCol;
-      // never go out of the board (it is so large that it should not happen)
-      const end = (orientation ? col : row) + this.codes[id].length;
-      if (row < 4 || col < 4 || end > width - 4) continue;
-      const spot = (cell - position * step) * 2 + (1 - orientation);
-      if (spots.has(spot)) continue;
-      const nbCrosses = this.countCrosses(id, spot);
-      if (nbCrosses >= 0) spots.set(spot, { spot, col, row, nbCrosses, changes: null });
+      this.addSpot(id, spots, (cell - position * step) * 2 + (1 - orientation));
     }
   }
 
@@ -237,7 +374,7 @@ export class Board {
         const vertical = candidate.spot & 1;
         const nbCols = Math.max(maxCol, vertical ? col : col + last) - Math.min(minCol, col) + 1;
         const nbRows = Math.max(maxRow, vertical ? row + last : row) - Math.min(minRow, row) + 1;
-        const score = candidate.nbCrosses - SIZE_WEIGHT * (Math.max(nbCols, nbRows) - currentSide);
+        const score = candidate.value - this.sizeWeight * (Math.max(nbCols, nbRows) - currentSide);
         if (score > maxScore) maxScore = score;
         scores[nb] = score;
         areas[nb] = nbCols * nbRows;
@@ -341,7 +478,7 @@ export class Board {
           const area = nbCols * nbRows;
           if (longest > bestSide || (longest === bestSide && area >= bestArea)) continue;
           const spot = (row * this.width + col) * 2 + orientation;
-          if (this.countCrosses(id, spot) === 0) {
+          if (this.evaluate(id, spot) === 0) {
             best = spot;
             bestSide = longest;
             bestArea = area;
@@ -356,7 +493,9 @@ export class Board {
     while (this.crossingSpots.size) {
       const best = this.findBestCrossing(randomness);
       if (best) {
-        this.place(best.id, best.spot);
+        // a word placed far from this spot may have used the same link
+        if (this.hasLinks && this.evaluate(best.id, best.spot) < 0) this.crossingSpots.get(best.id).delete(best.spot);
+        else this.place(best.id, best.spot);
         continue;
       }
       // no word can cross: place the longest one alone, the others may cross it
@@ -389,6 +528,10 @@ export class Board {
       if (wordOfCell.has(cell)) group[find(id)] = find(wordOfCell.get(cell));
       else wordOfCell.set(cell, id);
     });
+    for (const { cells, orientation } of this.hasLinks ? this.findLinks() : []) {
+      const owners = this.owners[1 - orientation];
+      for (const cell of cells) group[find(owners[cell])] = find(owners[cells[0]]);
+    }
     return group.filter((parent, id) => parent === id).length;
   }
 
@@ -438,7 +581,7 @@ function rankBorderWords(board, grid) {
   });
 }
 
-function chooseWordsToRemove(board, grid, nbWords) {
+export function chooseWordsToRemove(board, grid, nbWords) {
   const draw = Math.random();
   const rank = draw < 0.5 ? rankWeakWords : draw < 0.8 ? rankAreaWords : rankBorderWords;
   const ranks = rank(board, grid);
@@ -455,7 +598,7 @@ function improve(board, startGrid, endTime, stats, bestGrid) {
   board.load(startGrid, []);
   let current = { ...startGrid, wordCrosses: board.countCrossesOfWords() };
   let nbGroups = board.countGroups();
-  let bestScore = getScore(current);
+  let bestScore = board.getScore(current);
   let staleRounds = 0;
   while (nbWords > 1 && staleRounds < maxStaleRounds && performance.now() < endTime) {
     bestGrid.sendIfNeeded();
@@ -467,7 +610,7 @@ function improve(board, startGrid, endTime, stats, bestGrid) {
     board.load(current, chooseWordsToRemove(board, current, nbRemoved));
     board.placeRemainingWords(RANDOMNESS * Math.random());
 
-    const score = getScore(board);
+    const score = board.getScore(board);
     if (score < bestScore - TOLERANCE) continue;
     const newNbGroups = board.countGroups();
     if (newNbGroups > nbGroups) continue;
@@ -482,7 +625,7 @@ function improve(board, startGrid, endTime, stats, bestGrid) {
 }
 
 /** Keeps the best grid of the whole search, and sends it to onBetterGrid (not too often). */
-class BestGrid {
+export class BestGrid {
   constructor(board, onBetterGrid) {
     this.board = board;
     this.onBetterGrid = onBetterGrid;
@@ -492,26 +635,30 @@ class BestGrid {
   }
 
   update(grid) {
-    if (this.grid && getScore(grid) <= getScore(this.grid) + 1e-9) return;
+    if (this.grid && this.board.getScore(grid) <= this.board.getScore(this.grid) + 1e-9) return;
     this.grid = grid;
     this.isSent = false;
+  }
+
+  getResult() {
+    return toResult(this.board, this.grid);
   }
 
   /** This changes the content of the board, so only call it before a load() or a build(). */
   sendIfNeeded() {
     if (this.isSent || !this.onBetterGrid || performance.now() - this.lastSentTime < MIN_TIME_BETWEEN_GRIDS) return;
-    this.onBetterGrid(toResult(this.board, this.grid));
+    this.onBetterGrid(this.getResult());
     this.isSent = true;
     this.lastSentTime = performance.now();
   }
 }
 
 /** Search during time_limit seconds, and return the best grid. onBetterGrid receives the best grids found so far. */
-export function generate({ words, allow_touching = false, time_limit = 10 }, onBetterGrid) {
+export function generate({ words, allow_touching = false, time_limit = 10, dictionary = [] }, onBetterGrid) {
   const startTime = performance.now();
   const endTime = startTime + time_limit * 1000;
   const stats = { nbSearches: 0, nbGrids: 0, nbRounds: 0 };
-  const board = new Board(words, allow_touching);
+  const board = new Board(words, allow_touching, dictionary);
   const best = new BestGrid(board, onBetterGrid);
   do {
     searchOnce(board, best, endTime, stats);
@@ -540,7 +687,7 @@ function searchOnce(board, best, endTime, stats) {
     best.update(grids[idTry]);
     best.sendIfNeeded();
   }
-  grids.sort((a, b) => getScore(b) - getScore(a));
+  grids.sort((a, b) => board.getScore(b) - board.getScore(a));
 
   const starts = grids.slice(0, NB_IMPROVED_GRIDS);
   starts.forEach((grid, idStart) => {
@@ -570,5 +717,10 @@ export function toResult(board, grid) {
       return { word, col: cell - row * board.width - minCol, row: row - minRow, orientation: grid.spots[id] & 1 };
     }),
     nb_crosses: grid.nbCrosses,
+    links: (board.hasLinks ? board.findLinks() : []).map(({ cells, orientation }) => {
+      const row = Math.floor(cells[0] / board.width);
+      const word = cells.map((cell) => String.fromCharCode(64 + board.letters[cell])).join("");
+      return { word, col: cells[0] - row * board.width - minCol, row: row - minRow, orientation };
+    }),
   };
 }

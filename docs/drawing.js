@@ -1,6 +1,7 @@
 // Draws a crossword as an image (PNG) or as pages to print (PDF).
 // appearance is { colors: { across, down, both, filled, empty }, image }, with an image to draw behind the grid, or null.
-// A crossword is { rows, words: [{ word, label, definition, col, row, orientation }] }, see words.js for the labels.
+// A crossword is { rows, words: [{ word, label, definition, col, row, orientation }], links }, see words.js for the labels.
+// The links are the words formed by the words that touch each other, with the same properties and isLink.
 import { t } from "./i18n.js";
 import { PdfDocument } from "./pdf.js";
 import { getLabelParts } from "./words.js";
@@ -8,6 +9,7 @@ import { getLabelParts } from "./words.js";
 const LINE_COLOR = "#cccccc";
 const DARK_TEXT = "#1a1a1a";
 const LIGHT_TEXT = "#ffffff";
+const LINK_COLOR = "#71717a"; // same as --linking in style.css
 const MAX_IMAGE_SIZE = 2000; // pixels, for the image behind the grid
 const LINE_HEIGHT = 1.4; // times the size of the text
 
@@ -17,22 +19,29 @@ const PAGE = { margin: 36, maxCell: 28, textSize: 10, nbColumns: 2, columnGap: 2
 /**
  * Give a number to each cell where a word starts, from left to right and top to bottom.
  * Returns the numbers of the cells ("row,col" -> { number, direction }), and the words across and down in the order of
- * their numbers. The direction of a number is "across", "down", or "both" if two words start in the cell.
+ * their numbers. The direction of a number is "across", "down", "both" if two words start in the cell, or "link" if only
+ * links start there.
  */
 export function numberWords(words) {
   const sorted = [...words].sort((a, b) => a.row - b.row || a.col - b.col);
   const numbers = new Map();
-  for (const { row, col, orientation } of sorted) {
+  for (const { row, col, orientation, isLink } of sorted) {
     const key = `${row},${col}`;
-    const direction = orientation === 0 ? "across" : "down";
-    if (!numbers.has(key)) numbers.set(key, { number: numbers.size + 1, direction });
-    else if (numbers.get(key).direction !== direction) numbers.get(key).direction = "both";
+    const direction = isLink ? "link" : orientation === 0 ? "across" : "down";
+    const known = numbers.get(key);
+    if (!known) numbers.set(key, { number: numbers.size + 1, direction });
+    else if (known.direction === "link") known.direction = direction;
+    else if (!isLink && known.direction !== direction) known.direction = "both";
   }
   const numbered = sorted.map((word) => ({ ...word, ...numbers.get(`${word.row},${word.col}`) }));
+  const select = (idOrientation, areLinks) =>
+    numbered.filter(({ orientation, isLink = false }) => orientation === idOrientation && isLink === areLinks);
   return {
     numbers,
-    across: numbered.filter((word) => word.orientation === 0),
-    down: numbered.filter((word) => word.orientation === 1),
+    across: select(0, false),
+    down: select(1, false),
+    linksAcross: select(0, true).map((link) => ({ ...link, direction: "link" })),
+    linksDown: select(1, true).map((link) => ({ ...link, direction: "link" })),
   };
 }
 
@@ -164,9 +173,10 @@ export function drawPdf(crossword, { isSolution, hasDefinitions, appearance }) {
   return pdf.toBlob();
 }
 
-function drawGrid(pen, { rows, words }, isSolution, { colors, image }, left, top, cell) {
-  const { numbers } = numberWords(words);
+function drawGrid(pen, { rows, words, links }, isSolution, { colors, image }, left, top, cell) {
+  const { numbers } = numberWords([...words, ...links]);
   const [acrossCells, downCells] = getWordCells(words);
+  const [linkAcrossCells, linkDownCells] = getWordCells(links);
   const letterColor = getTextColor(colors.filled);
   const gap = cell * 0.05;
   const mark = cell * 0.08;
@@ -186,11 +196,13 @@ function drawGrid(pen, { rows, words }, isSolution, { colors, image }, left, top
       }
       if (image) pen.rect(x - gap, y - gap, size + 2 * gap, size + 2 * gap, LINE_COLOR);
       pen.rect(x, y, size, size, colors.filled);
+      if (linkDownCells.has(key)) pen.rect(x, y, mark, size, LINK_COLOR);
+      if (linkAcrossCells.has(key)) pen.rect(x, y, size, mark, LINK_COLOR);
       if (downCells.has(key)) pen.rect(x, y, mark, size, colors.down);
       if (acrossCells.has(key)) pen.rect(x, y, size, mark, colors.across);
       if (numbers.has(key)) {
         const { number, direction } = numbers.get(key);
-        pen.text(String(number), x + cell * 0.12, y + cell * 0.36, cell * 0.28, true, colors[direction]);
+        pen.text(String(number), x + cell * 0.12, y + cell * 0.36, cell * 0.28, true, colors[direction] ?? LINK_COLOR);
       }
       if (isSolution) {
         const letterSize = cell * 0.52;
@@ -231,23 +243,28 @@ function cropImage(image, ratio, backgroundColor) {
 
 // ---------- Definitions ----------
 /** Lines of the definitions across and down: [{ title, direction, lines }], without the empty sections. */
-function getSections({ words }, isSolution, width, size) {
-  const { across, down } = numberWords(words);
+function getSections({ words, links }, isSolution, width, size) {
+  const { across, down, linksAcross, linksDown } = numberWords([...words, ...links]);
   const indent = size * 2.2; // the text is aligned after the numbers
-  return [["across", across], ["down", down]]
-    .filter(([, sectionWords]) => sectionWords.length > 0)
-    .map(([direction, sectionWords]) => ({
-      title: t(direction),
-      direction,
-      lines: sectionWords.flatMap((word) =>
-        wrapText(describeWord(word, isSolution), width - indent, size).map((text, i) => ({
-          text,
-          indent,
-          number: i === 0 ? `${word.number}.` : "",
-          direction: word.direction,
-        }))
-      ),
-    }));
+  const getLines = (sectionWords) =>
+    sectionWords.flatMap((word) =>
+      wrapText(describeWord(word, isSolution), width - indent, size).map((text, i) => ({
+        text,
+        indent,
+        number: i === 0 ? `${word.number}.` : "",
+        direction: word.direction,
+      }))
+    );
+  return [["across", across, "linksAcross", linksAcross], ["down", down, "linksDown", linksDown]]
+    .filter(([, sectionWords, , sectionLinks]) => sectionWords.length + sectionLinks.length > 0)
+    .map(([direction, sectionWords, linksTitle, sectionLinks]) => {
+      const lines = getLines(sectionWords);
+      if (sectionLinks.length > 0) {
+        if (lines.length > 0) lines.push({ text: "" });
+        lines.push({ text: t(linksTitle), direction: "link", isTitle: true }, ...getLines(sectionLinks));
+      }
+      return { title: t(direction), direction, lines };
+    });
 }
 
 function wrapText(text, width, size) {
@@ -285,8 +302,9 @@ function shareColumns(sections, nbColumns) {
 function drawLines(pen, lines, left, top, size, colors) {
   lines.forEach(({ text, number, direction, indent = 0, isTitle }, i) => {
     const y = top + i * size * LINE_HEIGHT + size;
-    if (number) pen.text(number, left, y, size, true, colors[direction]);
-    pen.text(text, left + indent, y, size, Boolean(isTitle), isTitle ? colors[direction] : DARK_TEXT);
+    const color = colors[direction] ?? LINK_COLOR;
+    if (number) pen.text(number, left, y, size, true, color);
+    pen.text(text, left + indent, y, size, Boolean(isTitle), isTitle ? color : DARK_TEXT);
   });
 }
 
